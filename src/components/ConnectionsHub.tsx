@@ -291,6 +291,7 @@ export function ConnectionsHub({
   const [newOpDrawer, setNewOpDrawer] = useState(false);
   const [newOp, setNewOp] = useState({ name: '', email: '', role: 'operador' });
   const [confirmRemoveOpId, setConfirmRemoveOpId] = useState<string | null>(null);
+  const [confirmClearDemo, setConfirmClearDemo] = useState(false);
 
   // Guardrails state
   const [guardrails, setGuardrails] = useState<GuardrailsState | null>(null);
@@ -668,6 +669,27 @@ export function ConnectionsHub({
         setConfirmRemoveOpId(null);
         onToast('Operador removido');
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearDemoData = async () => {
+    if (!confirmClearDemo) {
+      setConfirmClearDemo(true);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const r = await fetch('/api/system/clear-demo', { method: 'POST' });
+      const out = await r.json();
+      if (!r.ok || !out.ok) throw new Error(out.error || 'Não foi possível limpar os dados de exemplo.');
+      setConfirmClearDemo(false);
+      onToast('Dados de exemplo removidos');
+      await refreshBootstrap();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao limpar os dados de exemplo.');
     } finally {
       setBusy(false);
     }
@@ -1590,6 +1612,22 @@ export function ConnectionsHub({
               <strong>Banco de dados</strong>
               <p>{dbInfo.engine} em <code className="mono">{dbInfo.path}</code>.</p>
             </div>
+          </div>
+
+          <div className="sys-info-row">
+            <span className="sys-icon-chip sm"><Trash2 size={15} /></span>
+            <div>
+              <strong>Dados de exemplo</strong>
+              <p>Remove clientes, produtos, pedido, fornecedor e despesa de demonstração. Seus dados reais ficam.</p>
+            </div>
+            <button
+              type="button"
+              className={`btn ${confirmClearDemo ? 'btn-perigo' : ''}`}
+              disabled={busy}
+              onClick={clearDemoData}
+            >
+              {confirmClearDemo ? 'Confirmar limpeza' : 'Limpar dados de exemplo'}
+            </button>
           </div>
 
           <div className="sys-team-head">
