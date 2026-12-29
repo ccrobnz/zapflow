@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, localDate, setSetting, uid, fecharBoot, naUnidade, comUnidade, unidadeAtualId, versaoDosContatos } from './db.mjs';
+import { db, getSetting, localDate, setSetting, uid, fecharBoot, naUnidade, comUnidade, unidadeAtualId, versaoDosContatos, deleteContact } from './db.mjs';
 import { escolherUnidadeMiddleware, manterUnidade, conferirAcessoAUnidade, ID_UNIDADE_PRINCIPAL, idsDasUnidadesAtivas, ehDono } from './rede.mjs';
 import { registerRedeRoutes } from './rede-routes.mjs';
 import { registerEquipeRoutes } from './equipe-routes.mjs';
@@ -1206,6 +1206,16 @@ app.patch('/api/contacts/:id', (req, res) => {
   );
   const updated = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
   res.json({ ok: true, ...updated, dossier: JSON.parse(updated.dossier_json || '{}') });
+});
+
+app.delete('/api/contacts/:id', (req, res) => {
+  try {
+    const out = deleteContact(req.params.id);
+    if (!out) return res.status(404).json({ ok: false, error: 'Contato não encontrado' });
+    res.json({ ok: true, ...out });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: 'Não foi possível excluir o contato.' });
+  }
 });
 
 app.get('/api/contacts/:id/messages', (req, res) => {
