@@ -42,7 +42,7 @@ db.exec(`
 try {
   db.exec('ALTER TABLE wa_presenca ADD COLUMN ultima_entrega TEXT');
 } catch {}
-for (const col of ['setor_id TEXT', 'finalizada_em TEXT']) {
+for (const col of ['setor_id TEXT', 'finalizada_em TEXT', 'lida_em TEXT']) {
   try {
     db.exec(`ALTER TABLE contacts ADD COLUMN ${col}`);
   } catch {}
@@ -96,7 +96,7 @@ function conversasAbertas() {
   const desde = new Date(Date.now() - JANELA_DIAS * 86400_000).toISOString();
   return db
     .prepare(
-      `SELECT c.id, c.name, c.atendente_id, c.atendente_nome, c.setor_id, c.finalizada_em, m.sender, m.body, m.created_at,
+      `SELECT c.id, c.name, c.atendente_id, c.atendente_nome, c.setor_id, c.finalizada_em, c.lida_em, m.sender, m.body, m.created_at,
               (SELECT MAX(created_at) FROM messages WHERE contact_id = c.id AND sender = 'client') ult_cliente
        FROM contacts c
        JOIN (SELECT contact_id, MAX(created_at) ult FROM messages GROUP BY contact_id) x ON x.contact_id = c.id
@@ -105,7 +105,13 @@ function conversasAbertas() {
        GROUP BY c.id`
     )
     .all(desde)
-    .filter((c) => c.ult_cliente && (!c.finalizada_em || c.ult_cliente > c.finalizada_em));
+    .filter((c) => c.ult_cliente && (!c.finalizada_em || c.ult_cliente > c.finalizada_em))
+    .map((c) => ({
+      ...c,
+      // Abrir e visualizar a conversa já tira o status de esperando resposta.
+      // Se a cliente mandar outra mensagem depois, ela volta a esperar.
+      aguardando: c.sender === 'client' && (!c.lida_em || c.ult_cliente > c.lida_em),
+    }));
 }
 
 // ─── Distribuição automática ────────────────────────────────────────────────
@@ -194,7 +200,7 @@ export function distribuirFila() {
   const cfg = lerDistribuicao();
   if (!cfg.ligada) return 0;
   const abertas = conversasAbertas();
-  const fila = abertas.filter((c) => !c.atendente_id && c.sender === 'client').sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const fila = abertas.filter((c) => !c.atendente_id && c.aguardando).sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (!fila.length) return 0;
   const carga = abertasPorPessoa(abertas);
   let n = 0;
@@ -230,7 +236,7 @@ export function centralDaUnidade(unidadeId, userId, veTodas) {
   });
   const existe = new Set(setores.map((s) => s.id));
   const grupo = (lista) => {
-    const esperando = lista.filter((c) => c.sender === 'client').sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const esperando = lista.filter((c) => c.aguardando).sort((a, b) => a.created_at.localeCompare(b.created_at));
     return {
       esperando: esperando.length,
       emAtendimento: lista.filter((c) => c.atendente_id).length,
@@ -319,6 +325,15 @@ export function registerSetoresRoutes(app) {
     db.prepare('INSERT INTO wa_presenca (user_id, disponivel, visto_em) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET disponivel = excluded.disponivel, visto_em = excluded.visto_em').run(req.authUser.id, disponivel, agora());
     if (disponivel) distribuirFila();
     res.json({ ok: true, disponivel: Boolean(disponivel) });
+  });
+
+  app.post('/api/conversas/:id/lida', (req, res) => {
+    if (!logado(req, res)) return;
+    const contato = db.prepare('SELECT id FROM contacts WHERE id = ?').get(req.params.id);
+    if (!contato) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    const lidaEm = agora();
+    db.prepare('UPDATE contacts SET lida_em = ? WHERE id = ?').run(lidaEm, contato.id);
+    res.json({ ok: true, lidaEm });
   });
 
   app.get('/api/conversas/distribuicao', (req, res) => {
