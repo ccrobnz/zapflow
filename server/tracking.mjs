@@ -284,6 +284,60 @@ function googleAdsTime(iso) {
   return d.toISOString().replace('T', ' ').slice(0, 19);
 }
 
+// Base externa de clientes importada de planilha (ex.: Google Sheets exportado em CSV).
+// Ela não vira conversa sozinha: serve para preencher o cadastro quando a cliente chama.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS base_clientes (
+    id TEXT PRIMARY KEY,
+    chave TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    doc TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    cep TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    raw_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_base_clientes_doc ON base_clientes(doc);
+  CREATE INDEX IF NOT EXISTS idx_base_clientes_email ON base_clientes(email);
+  CREATE INDEX IF NOT EXISTS idx_base_clientes_phone ON base_clientes(phone);
+`);
+
+const soDigitos = (v) => String(v || '').replace(/\D/g, '');
+const chaveCabecalho = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function normalizarLinhaBase(row = {}) {
+  const porCabecalho = {};
+  for (const [k, v] of Object.entries(row || {})) porCabecalho[chaveCabecalho(k)] = String(v ?? '').trim();
+  const pegar = (...nomes) => {
+    for (const nome of nomes) {
+      const valor = porCabecalho[chaveCabecalho(nome)];
+      if (valor) return valor;
+    }
+    return '';
+  };
+  const doc = soDigitos(pegar('doc', 'cpf', 'cnpj', 'cpf cnpj', 'documento'));
+  const email = pegar('email', 'e mail').toLowerCase();
+  const phone = soDigitos(pegar('phone', 'telefone', 'celular', 'whatsapp', 'fone'));
+  return {
+    name: pegar('name', 'nome', 'cliente', 'razao social', 'nome completo'),
+    email,
+    doc,
+    phone,
+    city: pegar('city', 'cidade', 'municipio'),
+    address: pegar('address', 'endereco', 'rua', 'logradouro'),
+    cep: soDigitos(pegar('cep')),
+    state: pegar('state', 'estado', 'uf'),
+    notes: pegar('notes', 'observacao', 'observacoes', 'obs'),
+    raw: row,
+    chave: doc ? `doc:${doc}` : email ? `email:${email}` : phone ? `phone:${phone}` : '',
+  };
+}
+
 export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
   // Registra rotas de Rastreamento 3.0 (Campanhas, Importação, SDK, Atribuição, Vazamentos, Adaptadores)
   registerTrackingV3Routes(app, { getTrackingConfig });
@@ -402,6 +456,62 @@ export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
     }
     res.setHeader('Content-Disposition', 'attachment; filename="zapflow-conversoes-google-ads.csv"');
     res.type('text/csv').send(lines.join('\n'));
+  });
+
+  // --- Base externa importada de planilha ---
+  app.get('/api/base-clientes/status', (_req, res) => {
+    const row = db.prepare('SELECT COUNT(*) AS total, MAX(updated_at) AS updated_at FROM base_clientes').get();
+    res.json({ ok: true, total: row.total || 0, updatedAt: row.updated_at || null });
+  });
+
+  app.post('/api/base-clientes/import', (req, res) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 20000) : [];
+    if (!rows.length) return res.status(400).json({ error: 'Nenhuma linha encontrada na planilha.' });
+    const now = new Date().toISOString();
+    const upsert = db.prepare(`
+      INSERT INTO base_clientes (id, chave, name, email, doc, phone, city, address, cep, state, notes, raw_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(chave) DO UPDATE SET
+        name = excluded.name, email = excluded.email, doc = excluded.doc, phone = excluded.phone,
+        city = excluded.city, address = excluded.address, cep = excluded.cep, state = excluded.state,
+        notes = excluded.notes, raw_json = excluded.raw_json, updated_at = excluded.updated_at
+    `);
+    let importados = 0;
+    let ignorados = 0;
+    db.exec('BEGIN');
+    try {
+      for (const row of rows) {
+        const c = normalizarLinhaBase(row);
+        if (!c.chave || (!c.name && !c.email && !c.doc && !c.phone)) {
+          ignorados += 1;
+          continue;
+        }
+        upsert.run(uid('base'), c.chave, c.name, c.email, c.doc, c.phone, c.city, c.address, c.cep, c.state, c.notes, JSON.stringify(c.raw || {}), now);
+        importados += 1;
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({ error: err.message || 'Não foi possível importar a planilha.' });
+    }
+    const total = db.prepare('SELECT COUNT(*) AS total FROM base_clientes').get().total;
+    res.json({ ok: true, importados, ignorados, total });
+  });
+
+  app.get('/api/base-clientes/buscar', (req, res) => {
+    const doc = soDigitos(req.query.doc);
+    const email = String(req.query.email || '').trim().toLowerCase();
+    const phone = soDigitos(req.query.phone);
+    let row = null;
+    if (doc) row = db.prepare('SELECT * FROM base_clientes WHERE doc = ? LIMIT 1').get(doc);
+    if (!row && email) row = db.prepare('SELECT * FROM base_clientes WHERE LOWER(email) = ? LIMIT 1').get(email);
+    if (!row && phone) {
+      const ultimos = phone.slice(-11);
+      row = db.prepare('SELECT * FROM base_clientes WHERE phone = ? OR phone LIKE ? LIMIT 1').get(phone, `%${ultimos}`);
+    }
+    if (!row) return res.json({ ok: true, found: false, cliente: null });
+    const { raw_json, chave, ...cliente } = row;
+    res.json({ ok: true, found: true, cliente });
   });
 
   // --- Base de clientes ---

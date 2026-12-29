@@ -55,6 +55,7 @@ import {
   Square,
   Stethoscope,
   Sun,
+  Tag,
   Trash2,
   Truck,
   UserPlus,
@@ -387,6 +388,12 @@ export default function App() {
   const [showPixBar, setShowPixBar] = useState(false);
   const [pixAmount, setPixAmount] = useState('');
   const [pixDesc, setPixDesc] = useState('');
+  const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [cadastroForm, setCadastroForm] = useState({ name: '', email: '', doc: '', city: '', address: '', cep: '', state: '', notes: '' });
+  const [cadastroSalvando, setCadastroSalvando] = useState(false);
+  const [cadastroBuscando, setCadastroBuscando] = useState(false);
+  const [novaEtiqueta, setNovaEtiqueta] = useState('');
+  const [etiquetaSalvando, setEtiquetaSalvando] = useState(false);
 
   const [voiceEngine, setVoiceEngine] = useState('builtin');
   const [voiceDefault, setVoiceDefault] = useState('pt-BR-ThalitaMultilingualNeural');
@@ -1498,6 +1505,108 @@ export default function App() {
     } finally {
       setDraftingFollowup(false);
     }
+  };
+
+  const abrirEditarCadastro = () => {
+    if (!selectedContact) return;
+    const d: any = selectedContact.dossier || {};
+    setCadastroForm({
+      name: selectedContact.name === '.' ? '' : selectedContact.name || '',
+      email: selectedContact.email || '',
+      doc: selectedContact.doc || '',
+      city: selectedContact.city || '',
+      address: d.address || '',
+      cep: d.cep || '',
+      state: d.state || '',
+      notes: selectedContact.notes || '',
+    });
+    setCadastroAberto((v) => !v);
+  };
+
+  const buscarCadastroNaBase = async () => {
+    if (!selectedContact) return;
+    const doc = cadastroForm.doc.replace(/\D/g, '');
+    const email = cadastroForm.email.trim();
+    if (!doc && !email && !selectedContact.phone) return showToast('Informe CPF/CNPJ ou e-mail para buscar na base.');
+    setCadastroBuscando(true);
+    try {
+      const qs = new URLSearchParams({ doc, email, phone: selectedContact.phone || '' });
+      const r = await fetch(`/api/base-clientes/buscar?${qs.toString()}`);
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.error || 'Não foi possível buscar na base.');
+      if (!out.found || !out.cliente) return showToast('Não encontrei esse cadastro na base importada.');
+      const c = out.cliente;
+      setCadastroForm((f) => ({
+        name: c.name || f.name,
+        email: c.email || f.email,
+        doc: c.doc || f.doc,
+        city: c.city || f.city,
+        address: c.address || f.address,
+        cep: c.cep || f.cep,
+        state: c.state || f.state,
+        notes: c.notes || f.notes,
+      }));
+      showToast('Cadastro encontrado na base. Confira e salve.');
+    } catch (err: any) {
+      showToast(err?.message || 'Não foi possível buscar na base.');
+    } finally {
+      setCadastroBuscando(false);
+    }
+  };
+
+  const salvarEditarCadastro = async () => {
+    if (!selectedContact) return;
+    if (!cadastroForm.name.trim()) return showToast('Informe o nome da cliente.');
+    setCadastroSalvando(true);
+    try {
+      const r = await fetch(`/api/customers/${selectedContact.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cadastroForm),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.error || 'Não foi possível salvar o cadastro.');
+      await loadBootstrap();
+      setCadastroAberto(false);
+      showToast('Cadastro atualizado');
+    } catch (err: any) {
+      showToast(err?.message || 'Não foi possível salvar o cadastro.');
+    } finally {
+      setCadastroSalvando(false);
+    }
+  };
+
+  const salvarEtiquetas = async (tags: string[]) => {
+    if (!selectedContact) return;
+    const limpas = [...new Set(tags.map((t) => t.trim()).filter(Boolean))].slice(0, 16);
+    setEtiquetaSalvando(true);
+    try {
+      const r = await fetch(`/api/customers/${selectedContact.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags: limpas }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.error || 'Não foi possível salvar as etiquetas.');
+      await loadBootstrap();
+      showToast('Etiquetas atualizadas');
+    } catch (err: any) {
+      showToast(err?.message || 'Não foi possível salvar as etiquetas.');
+    } finally {
+      setEtiquetaSalvando(false);
+    }
+  };
+
+  const alternarEtiqueta = (tag: string) => {
+    const atuais: string[] = selectedContact?.dossier?.tags || [];
+    salvarEtiquetas(atuais.includes(tag) ? atuais.filter((t) => t !== tag) : [...atuais, tag]);
+  };
+
+  const adicionarEtiqueta = () => {
+    const tag = novaEtiqueta.trim();
+    if (!tag) return;
+    setNovaEtiqueta('');
+    alternarEtiqueta(tag);
   };
 
   const handleMoveStage = async (contactId: string, stage: Contact['stage']) => {
@@ -2968,6 +3077,41 @@ export default function App() {
                       </button>
                     </div>
 
+                    <button className="btn" type="button" style={{ width: '100%', minHeight: 38, fontSize: 13, fontWeight: 700 }} onClick={abrirEditarCadastro}>
+                      <Pencil size={14} /> Editar cadastro
+                    </button>
+
+                    {cadastroAberto && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, border: '1px solid var(--linha)', borderRadius: 14, background: 'var(--fundo)' }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                          Nome
+                          <input className="input" value={cadastroForm.name} onChange={(e) => setCadastroForm({ ...cadastroForm, name: e.target.value })} placeholder="Nome da cliente" />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                          E-mail
+                          <input className="input" type="email" value={cadastroForm.email} onChange={(e) => setCadastroForm({ ...cadastroForm, email: e.target.value })} placeholder="cliente@email.com" />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                          CPF/CNPJ
+                          <input className="input" value={cadastroForm.doc} onChange={(e) => setCadastroForm({ ...cadastroForm, doc: e.target.value })} placeholder="Só números ou com pontuação" />
+                        </label>
+                        <button className="btn" type="button" disabled={cadastroBuscando} onClick={buscarCadastroNaBase}>
+                          {cadastroBuscando ? 'Buscando...' : 'Buscar na base da planilha'}
+                        </button>
+                        {(cadastroForm.city || cadastroForm.address || cadastroForm.cep || cadastroForm.state) && (
+                          <div style={{ fontSize: 12, color: 'var(--tinta-2)', lineHeight: 1.45 }}>
+                            {[cadastroForm.address, cadastroForm.city, cadastroForm.state, cadastroForm.cep].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button className="btn" type="button" style={{ flex: 1 }} onClick={() => setCadastroAberto(false)}>Cancelar</button>
+                          <button className="btn btn-acao" type="button" style={{ flex: 1 }} disabled={cadastroSalvando} onClick={salvarEditarCadastro}>
+                            {cadastroSalvando ? 'Salvando...' : 'Salvar cadastro'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div className="ficha-stat-row">
                         <span className="ficha-stat-left">
@@ -3070,6 +3214,86 @@ export default function App() {
                                 </div>
                               ) : (
                                 <p style={{ color: 'var(--tinta-2)', fontSize: 12.5 }}>Cadastre um item em Catálogo.</p>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={`gaveta ${isOpen('ficha-etiquetas') ? 'aberta' : ''}`}>
+                        <button className="gaveta-cabeca" type="button" style={{ padding: '12px 14px' }} onClick={() => togglePanel('ficha-etiquetas')}>
+                          <span className="gaveta-esquerda">
+                            <Tag size={15} />
+                            <strong style={{ fontSize: 13 }}>Etiquetas</strong>
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {(selectedContact.dossier?.tags || []).length > 0 && (
+                              <span className="selo" style={{ fontSize: 11 }}>{(selectedContact.dossier?.tags || []).length}</span>
+                            )}
+                            <ChevronRight size={15} className="gaveta-seta" />
+                          </span>
+                        </button>
+                        {isOpen('ficha-etiquetas') && (
+                          <div className="gaveta-corpo">
+                            {(() => {
+                              const atuais: string[] = selectedContact.dossier?.tags || [];
+                              const opcoes = [...new Set(['HOF', 'Esteticista', 'Professor parceiro', ...atuais])];
+                              const cores: Record<string, { bg: string; ink: string }> = {
+                                HOF: { bg: 'var(--pastel-lilas-soft)', ink: 'var(--pastel-lilas-ink)' },
+                                Esteticista: { bg: 'var(--pastel-menta-soft)', ink: 'var(--pastel-menta-ink)' },
+                                'Professor parceiro': { bg: 'var(--pastel-azul-soft)', ink: 'var(--pastel-azul-ink)' },
+                              };
+                              return (
+                                <>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                    {opcoes.map((tag) => {
+                                      const ativa = atuais.includes(tag);
+                                      const cor = cores[tag] || { bg: 'var(--pastel-sol-soft, var(--hover))', ink: 'var(--tinta-1)' };
+                                      return (
+                                        <button
+                                          key={tag}
+                                          type="button"
+                                          disabled={etiquetaSalvando}
+                                          onClick={() => alternarEtiqueta(tag)}
+                                          title={ativa ? 'Clique para remover' : 'Clique para aplicar'}
+                                          style={{
+                                            border: ativa ? `1px solid ${cor.ink}` : '1px solid var(--linha)',
+                                            background: ativa ? cor.bg : 'transparent',
+                                            color: ativa ? cor.ink : 'var(--tinta-2)',
+                                            borderRadius: 999,
+                                            padding: '5px 10px',
+                                            fontSize: 12,
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          {ativa ? '✓ ' : '+ '}{tag}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 6 }}>
+                                    <input
+                                      className="input"
+                                      value={novaEtiqueta}
+                                      onChange={(e) => setNovaEtiqueta(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          adicionarEtiqueta();
+                                        }
+                                      }}
+                                      placeholder="Nova etiqueta"
+                                      style={{ flex: 1, minWidth: 0 }}
+                                    />
+                                    <button className="btn" type="button" disabled={etiquetaSalvando || !novaEtiqueta.trim()} onClick={adicionarEtiqueta}>
+                                      <Plus size={14} /> Criar
+                                    </button>
+                                  </div>
+                                  <span style={{ fontSize: 11.5, color: 'var(--tinta-3)' }}>
+                                    Clique numa etiqueta para aplicar ou remover desta cliente.
+                                  </span>
+                                </>
                               );
                             })()}
                           </div>
