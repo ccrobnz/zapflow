@@ -320,19 +320,27 @@ function normalizarLinhaBase(row = {}) {
     }
     return '';
   };
-  const doc = soDigitos(pegar('doc', 'cpf', 'cnpj', 'cpf cnpj', 'documento'));
-  const email = pegar('email', 'e mail').toLowerCase();
-  const phone = soDigitos(pegar('phone', 'telefone', 'celular', 'whatsapp', 'fone'));
+  const cpf = soDigitos(pegar('cpf', 'qual e o numero do seu cpf'));
+  const cnpj = soDigitos(pegar('cnpj', 'qual e o numero do seu cnpj'));
+  const doc = soDigitos(pegar('doc', 'cpf cnpj', 'documento')) || cnpj || cpf;
+  const email = pegar('email', 'e mail', 'qual e o seu email').toLowerCase();
+  const phone = soDigitos(pegar('phone', 'telefone', 'celular', 'whatsapp', 'fone', 'qual e o seu whatsapp'));
+  const rua = pegar('address', 'endereco', 'rua', 'logradouro', 'qual e o seu endereco rua av');
+  const numero = pegar('numero', 'numero do imovel', 'qual e o numero do imovel');
+  const complemento = pegar('complemento', 'complemente', 'qual e o complemente');
+  const bairro = pegar('bairro', 'qual e o seu bairro');
+  const segmento = pegar('segmento', 'qual e o seu segmento');
+  const observacao = pegar('notes', 'observacao', 'observacoes', 'obs');
   return {
-    name: pegar('name', 'nome', 'cliente', 'razao social', 'nome completo'),
+    name: pegar('name', 'nome', 'cliente', 'razao social', 'nome completo', 'qual e o seu nome'),
     email,
     doc,
     phone,
-    city: pegar('city', 'cidade', 'municipio'),
-    address: pegar('address', 'endereco', 'rua', 'logradouro'),
-    cep: soDigitos(pegar('cep')),
-    state: pegar('state', 'estado', 'uf'),
-    notes: pegar('notes', 'observacao', 'observacoes', 'obs'),
+    city: pegar('city', 'cidade', 'municipio', 'qual e a sua cidade'),
+    address: [rua, numero, complemento, bairro].filter(Boolean).join(', '),
+    cep: soDigitos(pegar('cep', 'qual e o seu cep')),
+    state: pegar('state', 'estado', 'uf', 'qual e o seu estado'),
+    notes: [segmento ? `Segmento: ${segmento}` : '', observacao].filter(Boolean).join(' · '),
     raw: row,
     chave: doc ? `doc:${doc}` : email ? `email:${email}` : phone ? `phone:${phone}` : '',
   };
