@@ -2577,7 +2577,16 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="inbox-list-scroll">
+                <div
+                  className="inbox-list-scroll"
+                  title="Clique na área vazia para fechar a conversa e voltar para a Central"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) {
+                      setCentralAberta(true);
+                      setMobileConversationOpen(false);
+                    }
+                  }}
+                >
                   {paginaConversas.itens.map((c, idx) => (
                     <button
                       key={c.id}
