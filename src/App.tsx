@@ -316,6 +316,7 @@ export default function App() {
     return initialNav.tab === 'rede' ? 'mesa' : initialNav.tab;
   });
   const [dashDays, setDashDays] = useState<number>(30);
+  const [customersResetKey, setCustomersResetKey] = useState(0);
   const [systemSubTab, setSystemSubTab] = useState<SystemSubTab>('provedores');
   const [systemGroup, setSystemGroup] = useState<string>(() => {
     return new URLSearchParams(window.location.search).get('group') || 'whatsapp';
@@ -1807,7 +1808,11 @@ export default function App() {
               className={`nav-item ${tab === 'customers' ? 'active' : ''}`}
               type="button"
               title="Clientes"
-              onClick={() => setTab('customers')}
+              onClick={() => {
+                setClienteParaAbrir(null);
+                setCustomersResetKey((key) => key + 1);
+                setTab('customers');
+              }}
             >
               <span className="nav-item-left">
                 <UsersRound size={17} />
@@ -3912,6 +3917,7 @@ export default function App() {
 
         {tab === 'customers' && (
           <CustomersModule
+            key={customersResetKey}
             data={data}
             reload={loadBootstrap}
             toast={showToast}

@@ -124,6 +124,8 @@ export function CustomerSheet360({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [newTask, setNewTask] = useState('');
 
   // Live 360° detail fetched from SQLite
@@ -350,6 +352,23 @@ export function CustomerSheet360({
     if (!ok) toast('Permita pop-ups para abrir a impressão do Dossiê A4.');
   };
 
+  const deleteContact = async () => {
+    setDeleting(true);
+    try {
+      const r = await fetch(`/api/contacts/${c.id}`, { method: 'DELETE' });
+      const out = await r.json();
+      if (!r.ok || !out.ok) throw new Error(out.error || 'Não foi possível excluir o contato.');
+      setConfirmDeleteOpen(false);
+      toast('Contato excluído.');
+      await reload();
+      onBack();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Falha ao excluir o contato.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const addChecklistItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = newTask.trim();
@@ -420,6 +439,14 @@ export function CustomerSheet360({
           </div>
 
           <div className="cli360-actions">
+            <button
+              type="button"
+              className="btn"
+              style={{ color: '#dc2626' }}
+              onClick={() => setConfirmDeleteOpen(true)}
+            >
+              <Trash2 size={14} /> Excluir contato
+            </button>
             <div className="cli360-print-wrap">
               <button
                 type="button"
@@ -473,6 +500,34 @@ export function CustomerSheet360({
           </div>
         </div>
       </header>
+
+      {confirmDeleteOpen && (
+        <div className="pn-modal-fundo" role="presentation" onClick={() => !deleting && setConfirmDeleteOpen(false)}>
+          <div
+            className="pn-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="excluir-contato-titulo"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="pn-modal-topo">
+              <h3 id="excluir-contato-titulo">Excluir contato?</h3>
+            </div>
+            <p className="pn-modal-texto">
+              Você quer realmente excluir <strong>{cleanName(c.name)}</strong>? A ficha, as conversas e os dados
+              vinculados a esse contato serão removidos. Essa ação não pode ser desfeita.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn" disabled={deleting} onClick={() => setConfirmDeleteOpen(false)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn btn-perigo" disabled={deleting} onClick={deleteContact}>
+                {deleting ? 'Excluindo…' : 'Excluir contato'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {c.transferido_para_nome && (
         <div className="cli360-faixa" role="status">

@@ -797,4 +797,70 @@ export function clearDemoData() {
   return removed;
 }
 
+/**
+ * Exclui um contato e seus dados pessoais/operacionais vinculados.
+ * Pedidos e registros financeiros são preservados sem o vínculo com o contato,
+ * para não apagar histórico contábil junto com o cadastro.
+ */
+export function deleteContact(contactId) {
+  const contact = db.prepare('SELECT id, name FROM contacts WHERE id = ?').get(contactId);
+  if (!contact) return null;
+
+  const preserveWithoutContact = new Set([
+    'orders',
+    'fin_entries',
+    'fin_contracts',
+    'fin_payments',
+    'fin_recurrences',
+    'ai_usage_events',
+  ]);
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all()
+    .map((row) => row.name)
+    .filter((name) => name !== 'contacts');
+
+  const linkedColumns = [];
+  for (const table of tables) {
+    const columns = db.prepare(`PRAGMA table_info(${JSON.stringify(table)})`).all();
+    for (const column of columns) {
+      if (column.name === 'contact_id' || column.name === 'cliente_id') {
+        linkedColumns.push({ table, column: column.name, notNull: Boolean(column.notnull) });
+      }
+    }
+  }
+
+  const removed = {};
+  db.exec('BEGIN');
+  try {
+    // Algumas tabelas dependem de outras. Repetir algumas passagens resolve a ordem
+    // sem precisar conhecer cada módulo que guarda vínculo com o cliente.
+    for (let pass = 0; pass < 5; pass += 1) {
+      let pending = 0;
+      for (const { table, column, notNull } of linkedColumns) {
+        try {
+          const result =
+            preserveWithoutContact.has(table) && !notNull
+              ? db.prepare(`UPDATE "${table}" SET "${column}" = NULL WHERE "${column}" = ?`).run(contactId)
+              : db.prepare(`DELETE FROM "${table}" WHERE "${column}" = ?`).run(contactId);
+          if (result.changes) removed[table] = (removed[table] || 0) + result.changes;
+        } catch (error) {
+          if (!String(error.message || '').includes('FOREIGN KEY')) throw error;
+          pending += 1;
+        }
+      }
+      if (!pending) break;
+      if (pass === 4) throw new Error('Não foi possível excluir todos os vínculos do contato.');
+    }
+
+    removed.contacts = db.prepare('DELETE FROM contacts WHERE id = ?').run(contactId).changes;
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  return { contact, removed };
+}
+
 aoAbrirUnidade(seedDefaults);
