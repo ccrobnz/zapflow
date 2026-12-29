@@ -407,22 +407,9 @@ async function sincronizarGoogleSheetsBase() {
   }
 }
 
-let timerSheetsBase = null;
-function agendarSincronizacaoSheetsBase() {
-  if (timerSheetsBase) return;
-  const rodar = () => {
-    const cfg = configGoogleSheetsBase();
-    let credencial = null;
-    try { credencial = lerCredencialGoogle(); } catch { credencial = null; }
-    if (cfg.spreadsheetId && credencial) sincronizarGoogleSheetsBase().catch(() => {});
-  };
-  setTimeout(rodar, 15000).unref?.();
-  timerSheetsBase = setInterval(rodar, 30 * 60 * 1000);
-  timerSheetsBase.unref?.();
-}
-
+// A planilha só sincroniza quando a pessoa clica em "Sincronizar Sheets".
+// Sem agendamento automático: o volume de cadastros novos é baixo.
 export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
-  agendarSincronizacaoSheetsBase();
   // Registra rotas de Rastreamento 3.0 (Campanhas, Importação, SDK, Atribuição, Vazamentos, Adaptadores)
   registerTrackingV3Routes(app, { getTrackingConfig });
 
