@@ -389,6 +389,7 @@ export default function App() {
   const [pixAmount, setPixAmount] = useState('');
   const [pixDesc, setPixDesc] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [cadastroContactId, setCadastroContactId] = useState('');
   const [cadastroForm, setCadastroForm] = useState({ name: '', email: '', doc: '', city: '', address: '', cep: '', state: '', notes: '' });
   const [cadastroSalvando, setCadastroSalvando] = useState(false);
   const [cadastroBuscando, setCadastroBuscando] = useState(false);
@@ -1243,6 +1244,15 @@ export default function App() {
     [data, selectedContactId]
   );
 
+  // Cadastro e etiqueta em edição pertencem só à conversa onde foram abertos.
+  // Trocar de cliente fecha e limpa, para nunca salvar dados na pessoa errada.
+  useEffect(() => {
+    setCadastroAberto(false);
+    setCadastroContactId('');
+    setCadastroForm({ name: '', email: '', doc: '', city: '', address: '', cep: '', state: '', notes: '' });
+    setNovaEtiqueta('');
+  }, [selectedContactId]);
+
   // Multiatendimento: quem atende cada conversa, a fila e os números da unidade.
   const [filaFiltro, setFilaFiltro] = useState<'minhas' | 'fila' | 'todas' | 'encerradas'>('todas');
   const [numeroFiltro, setNumeroFiltro] = useState('');
@@ -1541,6 +1551,10 @@ export default function App() {
 
   const abrirEditarCadastro = () => {
     if (!selectedContact) return;
+    if (cadastroAberto && cadastroContactId === selectedContact.id) {
+      setCadastroAberto(false);
+      return;
+    }
     const d: any = selectedContact.dossier || {};
     setCadastroForm({
       name: selectedContact.name === '.' ? '' : selectedContact.name || '',
@@ -1552,11 +1566,12 @@ export default function App() {
       state: d.state || '',
       notes: selectedContact.notes || '',
     });
-    setCadastroAberto((v) => !v);
+    setCadastroContactId(selectedContact.id);
+    setCadastroAberto(true);
   };
 
   const buscarCadastroNaBase = async () => {
-    if (!selectedContact) return;
+    if (!selectedContact || cadastroContactId !== selectedContact.id) return;
     const doc = cadastroForm.doc.replace(/\D/g, '');
     const email = cadastroForm.email.trim();
     if (!doc && !email && !selectedContact.phone) return showToast('Informe CPF/CNPJ ou e-mail para buscar na base.');
@@ -1587,7 +1602,7 @@ export default function App() {
   };
 
   const salvarEditarCadastro = async () => {
-    if (!selectedContact) return;
+    if (!selectedContact || cadastroContactId !== selectedContact.id) return;
     if (!cadastroForm.name.trim()) return showToast('Informe o nome da cliente.');
     setCadastroSalvando(true);
     try {
@@ -3134,7 +3149,7 @@ export default function App() {
                       <Pencil size={14} /> Editar cadastro
                     </button>
 
-                    {cadastroAberto && (
+                    {cadastroAberto && cadastroContactId === selectedContact.id && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, border: '1px solid var(--linha)', borderRadius: 14, background: 'var(--fundo)' }}>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
                           Nome
