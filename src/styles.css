@@ -2784,7 +2784,7 @@ html.sem-transicao *::after {
 
 .composer-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   background: var(--fundo);
   border: 1px solid var(--linha-forte);
@@ -2792,7 +2792,8 @@ html.sem-transicao *::after {
   padding: 6px 8px 6px 14px;
 }
 
-.composer-bar input {
+.composer-bar input,
+.composer-bar textarea {
   flex: 1;
   border: none;
   background: transparent;
@@ -2801,6 +2802,14 @@ html.sem-transicao *::after {
   font-size: 14px;
   min-height: 36px;
   outline: none;
+}
+
+.composer-bar textarea {
+  resize: none;
+  line-height: 1.45;
+  padding: 8px 0;
+  max-height: 132px;
+  overflow-y: auto;
 }
 
 .composer-ico-btn {
@@ -18021,7 +18030,8 @@ html[data-theme='dark'] .auth-error {
     min-height: 44px;
   }
   /* Barra de digitar: o botão de enviar saía da tela */
-  .composer-bar input {
+  .composer-bar input,
+  .composer-bar textarea {
     min-width: 0;
   }
   .composer-ai-audio-label {

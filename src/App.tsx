@@ -332,7 +332,7 @@ export default function App() {
   const [selectedContactId, setSelectedContactId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [composerText, setComposerText] = useState('');
-  const composerRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [sendMode, setSendMode] = useState<ModoEnvio>(MODO_PADRAO);
   const [sending, setSending] = useState(false);
   // Rascunho de cada conversa e a conversa dona do texto que está no campo (ver lib/rascunhos).
@@ -2818,8 +2818,10 @@ export default function App() {
                           >
                             <ImagePlus size={18} />
                           </button>
-                          <input
+                          <textarea
                             ref={composerRef}
+                            rows={Math.min(6, Math.max(1, composerText.split('\n').length))}
+                            title="Enter envia. Shift+Enter pula para a próxima linha."
                             placeholder={
                               uploadingMedia
                                 ? 'Processando mídia...'
@@ -2831,7 +2833,12 @@ export default function App() {
                             }
                             value={composerText}
                             onChange={(e) => setComposerText(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                handleSendMessage();
+                              }
+                            }}
                             onPaste={(e) => {
                               if (sendMode === 'nota') return;
                               const item = Array.from(e.clipboardData?.items || []).find((i) => i.type.startsWith('image/'));
