@@ -33,7 +33,8 @@ import { telefoneCasaComBusca } from '../lib/busca-telefone';
 
 // O status é o ciclo do cliente, calculado no servidor (carteira.mjs): o mesmo da carteira e da Gestão.
 type Status = 'lead' | 'ativo' | 'em_risco' | 'inativo' | 'perdido';
-type Filter = 'todos' | Status;
+type Filter = 'todos' | 'base' | Status;
+type BaseCliente = { id: string; name: string; email: string; doc: string; phone: string; city: string; state: string; notes: string; contactId: string | null };
 type Sort = 'recentes' | 'ltv' | 'nome';
 
 type Row = {
@@ -169,22 +170,24 @@ export function CustomersModule({
   const [importandoBase, setImportandoBase] = useState(false);
   const [sheetsConfigurado, setSheetsConfigurado] = useState(false);
   const [sincronizandoSheets, setSincronizandoSheets] = useState(false);
-  useEffect(() => {
-    fetch('/api/base-clientes/status')
-      .then((r) => r.json())
-      .then((out) => {
-        setBaseTotal(Number(out.total || 0));
-        setSheetsConfigurado(Boolean(out.sheetsConfigured));
-      })
-      .catch(() => {});
-  }, []);
+  const [baseClientes, setBaseClientes] = useState<BaseCliente[]>([]);
+  const [abrindoBaseId, setAbrindoBaseId] = useState('');
+  const carregarBase = async () => {
+    const [statusR, listaR] = await Promise.all([fetch('/api/base-clientes/status'), fetch('/api/base-clientes')]);
+    const status = await statusR.json().catch(() => ({}));
+    const lista = await listaR.json().catch(() => ({}));
+    setBaseTotal(Number(status.total || 0));
+    setSheetsConfigurado(Boolean(status.sheetsConfigured));
+    setBaseClientes(Array.isArray(lista.clientes) ? lista.clientes : []);
+  };
+  useEffect(() => { carregarBase().catch(() => {}); }, []);
   const sincronizarSheets = async () => {
     setSincronizandoSheets(true);
     try {
       const r = await fetch('/api/base-clientes/sincronizar-sheets', { method: 'POST' });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.error || 'Não foi possível sincronizar a planilha.');
-      setBaseTotal(Number(out.total || 0));
+      await carregarBase();
       toast(`Planilha sincronizada: ${out.importados} cadastros atualizados`);
     } catch (err: any) {
       toast(err?.message || 'Não foi possível sincronizar a planilha.');
@@ -205,13 +208,27 @@ export function CustomersModule({
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.error || 'Não foi possível importar a base.');
-      setBaseTotal(Number(out.total || 0));
+      await carregarBase();
       toast(`Base importada: ${out.importados} cadastros para consulta`);
     } catch (err: any) {
       toast(err?.message || 'Não foi possível importar a base.');
     } finally {
       setImportandoBase(false);
       if (baseFileRef.current) baseFileRef.current.value = '';
+    }
+  };
+  const abrirClienteBase = async (cliente: BaseCliente) => {
+    setAbrindoBaseId(cliente.id);
+    try {
+      const r = await fetch(`/api/base-clientes/${cliente.id}/abrir`, { method: 'POST' });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok || !out.contactId) throw new Error(out.error || 'Não foi possível abrir a conversa.');
+      await reload();
+      openChat(out.contactId);
+    } catch (err: any) {
+      toast(err?.message || 'Não foi possível abrir a conversa.');
+    } finally {
+      setAbrindoBaseId('');
     }
   };
   const [segmentIds, setSegmentIds] = useState<{ label: string; ids: Set<string> } | null>(null);
@@ -245,6 +262,7 @@ export function CustomersModule({
     const q = query.trim().toLowerCase();
     let list = rows.filter((r) => {
       if (segmentIds && !segmentIds.ids.has(r.c.id)) return false;
+      if (filter === 'base') return false;
       if (filter !== 'todos' && r.status !== filter) return false;
       if (channelFilter !== 'todos' && r.channel !== channelFilter) return false;
       if (!q) return true;
@@ -256,6 +274,17 @@ export function CustomersModule({
     return list;
   }, [rows, filter, channelFilter, query, sort, segmentIds]);
   const pagina = useAosPoucos(visible, 60, [filter, channelFilter, query, sort, segmentIds]);
+  const baseVisible = useMemo(() => {
+    if (filter !== 'todos' && filter !== 'base') return [];
+    const q = query.trim().toLowerCase();
+    return baseClientes.filter((c) => {
+      if (filter === 'todos' && c.contactId) return false;
+      if (!q) return true;
+      return telefoneCasaComBusca(c.phone, q) || [c.name, c.phone, c.email, c.doc, c.city, c.notes].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+  }, [baseClientes, filter, query]);
+  const paginaBase = useAosPoucos(baseVisible, 60, [filter, query, baseClientes]);
+  const totalTodos = rows.length + baseClientes.filter((c) => !c.contactId).length;
 
   const segments = useMemo(() => {
     const buyers = rows.filter((r) => r.revenue > 0).sort((a, b) => b.revenue - a.revenue);
@@ -300,7 +329,7 @@ export function CustomersModule({
       <div className="trk-toolbar">
         <div className="segmentado" role="tablist" aria-label="Seções de clientes">
           <button type="button" className={sub === 'carteira' ? 'active' : ''} onClick={() => setSub('carteira')}>
-            Todos ({rows.length})
+            Todos ({totalTodos})
           </button>
           <button type="button" className={sub === 'continuidade' ? 'active' : ''} onClick={() => setSub('continuidade')}>
             Carteira e pós-venda
@@ -406,10 +435,10 @@ export function CustomersModule({
         <section className="trk-panel cli-panel">
           <div className="cli-filters">
             <div className="cli-chips">
-              {(['todos', 'ativo', 'lead', 'em_risco', 'inativo', 'perdido'] as Filter[]).map((f) => (
+              {(['todos', 'ativo', 'lead', 'em_risco', 'inativo', 'perdido', 'base'] as Filter[]).map((f) => (
                 <button key={f} type="button" className={`cli-chip ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
-                  {f === 'todos' ? 'Todos' : STATUS_META[f as Status].label}
-                  <span className="mono">{stats.counts[f]}</span>
+                  {f === 'todos' ? 'Todos' : f === 'base' ? 'Base da planilha' : STATUS_META[f as Status].label}
+                  <span className="mono">{f === 'todos' ? totalTodos : f === 'base' ? baseTotal : stats.counts[f as Status]}</span>
                 </button>
               ))}
             </div>
@@ -459,7 +488,7 @@ export function CustomersModule({
               <span className="r">Última interação</span>
               <span />
             </div>
-            {visible.length === 0 && <div className="trk-empty-line">Nenhum contato com esses filtros.</div>}
+            {visible.length === 0 && baseVisible.length === 0 && <div className="trk-empty-line">Nenhum contato com esses filtros.</div>}
             {pagina.itens.map((r) => (
               <button key={r.c.id} type="button" className={`cli-tr ${openId === r.c.id ? 'sel' : ''}`} role="row" onClick={() => setOpenId(r.c.id)}>
                 <span className="cli-who">
@@ -486,6 +515,24 @@ export function CustomersModule({
               </button>
             ))}
             <MaisItens resta={pagina.resta} total={pagina.total} passo={pagina.passo} onMais={pagina.mais} />
+            {paginaBase.itens.map((c) => (
+              <button key={`base-${c.id}`} type="button" className="cli-tr" role="row" disabled={abrindoBaseId === c.id} onClick={() => abrirClienteBase(c)} title="Abrir conversa com esta cliente">
+                <span className="cli-who">
+                  <span className="trk-avatar">{initials(c.name || c.phone)}</span>
+                  <span>
+                    <strong>{cleanName(c.name || c.phone)}</strong>
+                    <em className="mono">{fmtPhone(c.phone)}{c.city ? ` · ${c.city}` : ''}</em>
+                  </span>
+                </span>
+                <span className="cli-origin-cell"><span className="cli-status tom-neutro"><i />Planilha</span></span>
+                <span><span className="cli-status tom-azul"><i />{c.contactId ? 'Já no ZapFlow' : 'Base'}</span></span>
+                <span className="r mono">—</span>
+                <span className="r mono strong">—</span>
+                <span className="r cli-when">{abrindoBaseId === c.id ? 'Abrindo...' : 'Conversar'}</span>
+                <span className="cli-chev"><MessageSquare size={15} /></span>
+              </button>
+            ))}
+            <MaisItens resta={paginaBase.resta} total={paginaBase.total} passo={paginaBase.passo} onMais={paginaBase.mais} />
           </div>
         </section>
       )}
