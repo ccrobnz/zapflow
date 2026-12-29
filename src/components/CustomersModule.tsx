@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MaisItens, useAosPoucos } from './ui/AosPoucos';
 import { CarteiraPainel } from './Carteira';
 import { ComissoesPainel } from './Comissoes';
@@ -20,6 +20,7 @@ import {
   ShoppingBag,
   Sparkles,
   Target,
+  Upload,
   UserRound,
   UsersRound,
   X,
@@ -97,6 +98,40 @@ function buildRows(data: BootstrapData): Row[] {
   });
 }
 
+function parsePlanilhaCsv(texto: string): Record<string, string>[] {
+  const limpo = texto.replace(/^\uFEFF/, '');
+  const primeiraLinha = limpo.split(/\r?\n/, 1)[0] || '';
+  const separador = [';', ',', '\t'].sort((a, b) => primeiraLinha.split(b).length - primeiraLinha.split(a).length)[0];
+  const linhas: string[][] = [];
+  let linha: string[] = [];
+  let campo = '';
+  let aspas = false;
+  for (let i = 0; i < limpo.length; i += 1) {
+    const ch = limpo[i];
+    const prox = limpo[i + 1];
+    if (aspas) {
+      if (ch === '"' && prox === '"') {
+        campo += '"';
+        i += 1;
+      } else if (ch === '"') aspas = false;
+      else campo += ch;
+    } else if (ch === '"') aspas = true;
+    else if (ch === separador) {
+      linha.push(campo.trim());
+      campo = '';
+    } else if (ch === '\n') {
+      linha.push(campo.trim());
+      if (linha.some(Boolean)) linhas.push(linha);
+      linha = [];
+      campo = '';
+    } else if (ch !== '\r') campo += ch;
+  }
+  linha.push(campo.trim());
+  if (linha.some(Boolean)) linhas.push(linha);
+  const cabecalhos = (linhas.shift() || []).map((h, i) => h || `coluna_${i + 1}`);
+  return linhas.map((valores) => Object.fromEntries(cabecalhos.map((h, i) => [h, valores[i] || ''])));
+}
+
 export function CustomersModule({
   data,
   reload,
@@ -128,6 +163,37 @@ export function CustomersModule({
     onAbriuCliente?.();
   }, [abrirClienteId, onAbriuCliente]);
   const [creating, setCreating] = useState(false);
+  const baseFileRef = useRef<HTMLInputElement>(null);
+  const [baseTotal, setBaseTotal] = useState(0);
+  const [importandoBase, setImportandoBase] = useState(false);
+  useEffect(() => {
+    fetch('/api/base-clientes/status')
+      .then((r) => r.json())
+      .then((out) => setBaseTotal(Number(out.total || 0)))
+      .catch(() => {});
+  }, []);
+  const importarBase = async (file?: File | null) => {
+    if (!file) return;
+    setImportandoBase(true);
+    try {
+      const rows = parsePlanilhaCsv(await file.text());
+      if (!rows.length) throw new Error('Não encontrei linhas nessa planilha.');
+      const r = await fetch('/api/base-clientes/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.error || 'Não foi possível importar a base.');
+      setBaseTotal(Number(out.total || 0));
+      toast(`Base importada: ${out.importados} cadastros para consulta`);
+    } catch (err: any) {
+      toast(err?.message || 'Não foi possível importar a base.');
+    } finally {
+      setImportandoBase(false);
+      if (baseFileRef.current) baseFileRef.current.value = '';
+    }
+  };
   const [segmentIds, setSegmentIds] = useState<{ label: string; ids: Set<string> } | null>(null);
 
   const rows = useMemo(() => buildRows(data), [data]);
@@ -239,6 +305,10 @@ export function CustomersModule({
           <a className="btn" href="/api/customers/export.csv" title="Exportar planilha">
             <Download size={14} /> Exportar
           </a>
+          <input ref={baseFileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={(e) => importarBase(e.target.files?.[0])} />
+          <button className="btn" type="button" disabled={importandoBase} onClick={() => baseFileRef.current?.click()} title="Importar CSV exportado do Google Sheets para preencher cadastros pelo CPF/CNPJ">
+            <Upload size={14} /> {importandoBase ? 'Importando...' : `Importar base${baseTotal ? ` (${baseTotal})` : ''}`}
+          </button>
           <button className="btn btn-acao" type="button" onClick={() => setCreating(true)}>
             <Plus size={15} /> Novo cliente
           </button>
