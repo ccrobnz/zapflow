@@ -563,6 +563,54 @@ export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
     }
   });
 
+  app.get('/api/base-clientes', (_req, res) => {
+    const rows = db.prepare('SELECT id, name, email, doc, phone, city, address, cep, state, notes, updated_at FROM base_clientes ORDER BY name COLLATE NOCASE').all();
+    const contatos = db.prepare("SELECT id, phone, email, doc FROM contacts").all();
+    const porTelefone = new Map(contatos.map((c) => [soDigitos(c.phone).slice(-11), c.id]).filter(([k]) => k));
+    const porDoc = new Map(contatos.map((c) => [soDigitos(c.doc), c.id]).filter(([k]) => k));
+    const porEmail = new Map(contatos.map((c) => [String(c.email || '').toLowerCase(), c.id]).filter(([k]) => k));
+    res.json({
+      ok: true,
+      clientes: rows.map((r) => ({
+        ...r,
+        contactId: porTelefone.get(soDigitos(r.phone).slice(-11)) || porDoc.get(soDigitos(r.doc)) || porEmail.get(String(r.email || '').toLowerCase()) || null,
+      })),
+    });
+  });
+
+  app.post('/api/base-clientes/:id/abrir', (req, res) => {
+    const base = db.prepare('SELECT * FROM base_clientes WHERE id = ?').get(req.params.id);
+    if (!base) return res.status(404).json({ error: 'Cadastro não encontrado na base da planilha.' });
+    const phone = telefoneParaGuardar(base.phone);
+    if (!phone || telefoneIncompleto(phone)) return res.status(400).json({ error: 'Esse cadastro está sem WhatsApp válido na planilha.' });
+    const existente = contatoPorTelefone(db, phone, 'id, name, email, doc, city, notes, dossier_json');
+    const now = new Date().toISOString();
+    if (existente) {
+      const dossier = JSON.parse(existente.dossier_json || '{}');
+      db.prepare('UPDATE contacts SET name = ?, email = ?, doc = ?, city = ?, notes = ?, dossier_json = ? WHERE id = ?').run(
+        existente.name && existente.name !== '.' ? existente.name : base.name,
+        existente.email || base.email,
+        existente.doc || base.doc,
+        existente.city || base.city,
+        existente.notes || base.notes,
+        JSON.stringify({ ...dossier, address: dossier.address || base.address, cep: dossier.cep || base.cep, state: dossier.state || base.state }),
+        existente.id
+      );
+      return res.json({ ok: true, contactId: existente.id, criado: false });
+    }
+    const id = uid('cnt');
+    db.prepare(
+      `INSERT INTO contacts (id, name, phone, stage, niche, deal_value, dossier_json, last_message_at, created_at,
+        email, doc, city, notes, origin_source, origin_medium, origin_campaign, origin_at)
+       VALUES (?, ?, ?, 'novo', 'geral', 0, ?, ?, ?, ?, ?, ?, ?, 'planilha', 'google_sheets', 'Base de cadastro', ?)`
+    ).run(
+      id, base.name || phone, phone,
+      JSON.stringify({ tags: [], address: base.address, cep: base.cep, state: base.state }),
+      now, now, base.email, base.doc, base.city, base.notes, now
+    );
+    res.json({ ok: true, contactId: id, criado: true });
+  });
+
   app.get('/api/base-clientes/buscar', (req, res) => {
     const doc = soDigitos(req.query.doc);
     const email = String(req.query.email || '').trim().toLowerCase();
