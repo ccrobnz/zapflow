@@ -10,6 +10,7 @@ import { geocodificarPendentes } from './mapa.mjs';
 import { registerTrackingV3Routes } from './tracking-routes-v3.mjs';
 import { celulaCsv } from './csv.mjs';
 import { contatoPorTelefone, telefoneIncompleto, telefoneParaGuardar } from './telefone.mjs';
+import { buscarLinhasGoogleSheets, lerCredencialGoogle } from './google-sheets-sync.mjs';
 
 const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REF_RE = /\bZF([A-HJ-NP-Z2-9]{5})\b/i;
@@ -346,7 +347,82 @@ function normalizarLinhaBase(row = {}) {
   };
 }
 
+function importarLinhasBase(rows = []) {
+  const now = new Date().toISOString();
+  const upsert = db.prepare(`
+    INSERT INTO base_clientes (id, chave, name, email, doc, phone, city, address, cep, state, notes, raw_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(chave) DO UPDATE SET
+      name = excluded.name, email = excluded.email, doc = excluded.doc, phone = excluded.phone,
+      city = excluded.city, address = excluded.address, cep = excluded.cep, state = excluded.state,
+      notes = excluded.notes, raw_json = excluded.raw_json, updated_at = excluded.updated_at
+  `);
+  let importados = 0;
+  let ignorados = 0;
+  db.exec('BEGIN');
+  try {
+    for (const row of rows.slice(0, 20000)) {
+      const c = normalizarLinhaBase(row);
+      if (!c.chave || (!c.name && !c.email && !c.doc && !c.phone)) {
+        ignorados += 1;
+        continue;
+      }
+      upsert.run(uid('base'), c.chave, c.name, c.email, c.doc, c.phone, c.city, c.address, c.cep, c.state, c.notes, JSON.stringify(c.raw || {}), now);
+      importados += 1;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  const total = db.prepare('SELECT COUNT(*) AS total FROM base_clientes').get().total;
+  return { importados, ignorados, total };
+}
+
+function configGoogleSheetsBase() {
+  const salvo = getSetting('google_sheets_base_config', {}) || {};
+  return {
+    spreadsheetId: process.env.GOOGLE_SHEETS_SPREADSHEET_ID || salvo.spreadsheetId || '',
+    sheetName: process.env.GOOGLE_SHEETS_SHEET_NAME || salvo.sheetName || 'Respostas ao formulário 1',
+    lastSyncAt: salvo.lastSyncAt || null,
+    lastError: salvo.lastError || '',
+  };
+}
+
+let sincronizandoSheets = false;
+async function sincronizarGoogleSheetsBase() {
+  if (sincronizandoSheets) return { ok: true, jaSincronizando: true };
+  sincronizandoSheets = true;
+  const cfg = configGoogleSheetsBase();
+  try {
+    const rows = await buscarLinhasGoogleSheets(cfg);
+    const resultado = importarLinhasBase(rows);
+    setSetting('google_sheets_base_config', { ...cfg, lastSyncAt: new Date().toISOString(), lastError: '' });
+    return { ok: true, ...resultado, lastSyncAt: new Date().toISOString() };
+  } catch (err) {
+    setSetting('google_sheets_base_config', { ...cfg, lastError: err.message || 'Erro ao sincronizar planilha.' });
+    throw err;
+  } finally {
+    sincronizandoSheets = false;
+  }
+}
+
+let timerSheetsBase = null;
+function agendarSincronizacaoSheetsBase() {
+  if (timerSheetsBase) return;
+  const rodar = () => {
+    const cfg = configGoogleSheetsBase();
+    let credencial = null;
+    try { credencial = lerCredencialGoogle(); } catch { credencial = null; }
+    if (cfg.spreadsheetId && credencial) sincronizarGoogleSheetsBase().catch(() => {});
+  };
+  setTimeout(rodar, 15000).unref?.();
+  timerSheetsBase = setInterval(rodar, 30 * 60 * 1000);
+  timerSheetsBase.unref?.();
+}
+
 export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
+  agendarSincronizacaoSheetsBase();
   // Registra rotas de Rastreamento 3.0 (Campanhas, Importação, SDK, Atribuição, Vazamentos, Adaptadores)
   registerTrackingV3Routes(app, { getTrackingConfig });
 
@@ -469,41 +545,35 @@ export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
   // --- Base externa importada de planilha ---
   app.get('/api/base-clientes/status', (_req, res) => {
     const row = db.prepare('SELECT COUNT(*) AS total, MAX(updated_at) AS updated_at FROM base_clientes').get();
-    res.json({ ok: true, total: row.total || 0, updatedAt: row.updated_at || null });
+    const cfg = configGoogleSheetsBase();
+    let credencial = null;
+    try { credencial = lerCredencialGoogle(); } catch { credencial = null; }
+    res.json({
+      ok: true,
+      total: row.total || 0,
+      updatedAt: row.updated_at || null,
+      sheetsConfigured: Boolean(cfg.spreadsheetId && credencial),
+      sheetsLastSyncAt: cfg.lastSyncAt,
+      sheetsLastError: cfg.lastError,
+    });
   });
 
   app.post('/api/base-clientes/import', (req, res) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 20000) : [];
     if (!rows.length) return res.status(400).json({ error: 'Nenhuma linha encontrada na planilha.' });
-    const now = new Date().toISOString();
-    const upsert = db.prepare(`
-      INSERT INTO base_clientes (id, chave, name, email, doc, phone, city, address, cep, state, notes, raw_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(chave) DO UPDATE SET
-        name = excluded.name, email = excluded.email, doc = excluded.doc, phone = excluded.phone,
-        city = excluded.city, address = excluded.address, cep = excluded.cep, state = excluded.state,
-        notes = excluded.notes, raw_json = excluded.raw_json, updated_at = excluded.updated_at
-    `);
-    let importados = 0;
-    let ignorados = 0;
-    db.exec('BEGIN');
     try {
-      for (const row of rows) {
-        const c = normalizarLinhaBase(row);
-        if (!c.chave || (!c.name && !c.email && !c.doc && !c.phone)) {
-          ignorados += 1;
-          continue;
-        }
-        upsert.run(uid('base'), c.chave, c.name, c.email, c.doc, c.phone, c.city, c.address, c.cep, c.state, c.notes, JSON.stringify(c.raw || {}), now);
-        importados += 1;
-      }
-      db.exec('COMMIT');
+      res.json({ ok: true, ...importarLinhasBase(rows) });
     } catch (err) {
-      db.exec('ROLLBACK');
-      return res.status(400).json({ error: err.message || 'Não foi possível importar a planilha.' });
+      res.status(400).json({ error: err.message || 'Não foi possível importar a planilha.' });
     }
-    const total = db.prepare('SELECT COUNT(*) AS total FROM base_clientes').get().total;
-    res.json({ ok: true, importados, ignorados, total });
+  });
+
+  app.post('/api/base-clientes/sincronizar-sheets', async (_req, res) => {
+    try {
+      res.json(await sincronizarGoogleSheetsBase());
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Não foi possível sincronizar a planilha.' });
+    }
   });
 
   app.get('/api/base-clientes/buscar', (req, res) => {
