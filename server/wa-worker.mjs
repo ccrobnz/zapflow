@@ -29,6 +29,29 @@ let tentativas = 0;
 let saindo = false;
 
 const enfileirar = filaPorConversa();
+// Duração das mensagens temporárias de cada conversa, aprendida nas mensagens recebidas.
+// Sem mandar essa duração de volta, o WhatsApp do cliente avisa que a mensagem não desaparecerá.
+const expiracaoPorConversa = new Map();
+
+function lembrarExpiracao(jid, valor) {
+  const segundos = Number(valor);
+  if (!jid || !Number.isFinite(segundos)) return;
+  if (segundos > 0) expiracaoPorConversa.set(jid, segundos);
+  else expiracaoPorConversa.delete(jid);
+}
+
+function expiracaoDaMensagem(message) {
+  const candidatos = [
+    message?.extendedTextMessage?.contextInfo?.expiration,
+    message?.imageMessage?.contextInfo?.expiration,
+    message?.videoMessage?.contextInfo?.expiration,
+    message?.audioMessage?.contextInfo?.expiration,
+    message?.documentMessage?.contextInfo?.expiration,
+    message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo?.expiration,
+    message?.protocolMessage?.ephemeralExpiration,
+  ];
+  return candidatos.find((valor) => valor !== undefined && valor !== null);
+}
 // Mensagens que o próprio ZapFlow mandou: quando voltam como "fromMe", não viram duplicata.
 const enviadasPorAqui = new Set();
 function lembrarEnviada(r) {
@@ -50,7 +73,8 @@ function enviarComoGente(jid, conteudo, tamanho = 0, presenca = 'composing') {
         await sock.sendPresenceUpdate('paused', jid);
       } catch {}
     }
-    return sock.sendMessage(jid, conteudo);
+    const ephemeralExpiration = expiracaoPorConversa.get(jid);
+    return sock.sendMessage(jid, conteudo, ephemeralExpiration ? { ephemeralExpiration } : undefined);
   });
 }
 
@@ -100,12 +124,19 @@ async function conectar() {
     }
   });
 
+  sock.ev.on('chats.update', (chats) => {
+    for (const chat of chats || []) {
+      if (chat?.id && chat.ephemeralExpiration !== undefined) lembrarExpiracao(chat.id, chat.ephemeralExpiration);
+    }
+  });
+
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify' && type !== 'append') return;
     for (const m of messages) {
       if (!m.message) continue;
       const remoteJid = m.key.remoteJid || '';
       if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
+      lembrarExpiracao(remoteJid, expiracaoDaMensagem(m.message));
       if (m.key.fromMe) {
         // Resposta digitada no celular: o servidor registra na conversa como do atendente.
         const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
