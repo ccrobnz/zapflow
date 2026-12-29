@@ -15,6 +15,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Repeat,
   Search,
   ShoppingBag,
@@ -166,12 +167,31 @@ export function CustomersModule({
   const baseFileRef = useRef<HTMLInputElement>(null);
   const [baseTotal, setBaseTotal] = useState(0);
   const [importandoBase, setImportandoBase] = useState(false);
+  const [sheetsConfigurado, setSheetsConfigurado] = useState(false);
+  const [sincronizandoSheets, setSincronizandoSheets] = useState(false);
   useEffect(() => {
     fetch('/api/base-clientes/status')
       .then((r) => r.json())
-      .then((out) => setBaseTotal(Number(out.total || 0)))
+      .then((out) => {
+        setBaseTotal(Number(out.total || 0));
+        setSheetsConfigurado(Boolean(out.sheetsConfigured));
+      })
       .catch(() => {});
   }, []);
+  const sincronizarSheets = async () => {
+    setSincronizandoSheets(true);
+    try {
+      const r = await fetch('/api/base-clientes/sincronizar-sheets', { method: 'POST' });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.error || 'Não foi possível sincronizar a planilha.');
+      setBaseTotal(Number(out.total || 0));
+      toast(`Planilha sincronizada: ${out.importados} cadastros atualizados`);
+    } catch (err: any) {
+      toast(err?.message || 'Não foi possível sincronizar a planilha.');
+    } finally {
+      setSincronizandoSheets(false);
+    }
+  };
   const importarBase = async (file?: File | null) => {
     if (!file) return;
     setImportandoBase(true);
@@ -305,6 +325,11 @@ export function CustomersModule({
           <a className="btn" href="/api/customers/export.csv" title="Exportar planilha">
             <Download size={14} /> Exportar
           </a>
+          {sheetsConfigurado && (
+            <button className="btn" type="button" disabled={sincronizandoSheets} onClick={sincronizarSheets} title="Ler agora a planilha do Google Sheets e atualizar a base de cadastros">
+              <RefreshCw size={14} /> {sincronizandoSheets ? 'Sincronizando...' : 'Sincronizar Sheets'}
+            </button>
+          )}
           <input ref={baseFileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={(e) => importarBase(e.target.files?.[0])} />
           <button className="btn" type="button" disabled={importandoBase} onClick={() => baseFileRef.current?.click()} title="Importar CSV exportado do Google Sheets para preencher cadastros pelo CPF/CNPJ">
             <Upload size={14} /> {importandoBase ? 'Importando...' : `Importar base${baseTotal ? ` (${baseTotal})` : ''}`}
