@@ -23,14 +23,19 @@ try {
     body: {
       rows: [
         {
-          Nome: 'Neusa Exemplo',
-          'E-mail': 'neusa@example.com',
-          'CPF/CNPJ': '123.456.789-00',
-          Telefone: '11 91505-1902',
-          Cidade: 'São Paulo',
-          Endereço: 'Rua Topázio Amarelo, 29',
-          CEP: '02812-260',
-          UF: 'SP',
+          'Qual é o seu NOME?': 'Neusa Exemplo',
+          'Qual é o número do seu CPF?': '123.456.789-00',
+          'Qual é o número do seu CNPJ?': '',
+          'Qual é o seu  EMAIL?': 'neusa@example.com',
+          'Qual é o seu ENDEREÇO - RUA/AV.': 'Rua Topázio Amarelo',
+          'Qual é o NÚMERO DO IMOVEL?': '29',
+          'Qual é o COMPLEMENTE?': '',
+          'Qual é o seu BAIRRO?': 'Jardim Paulistano',
+          'Qual é o seu CEP?': '02812-260',
+          'Qual é a sua CIDADE?': 'São Paulo',
+          'Qual  é o seu ESTADO?': 'SP',
+          'Qual é o seu Whatsapp?': '11 91505-1902',
+          'Qual é o seu SEGMENTO?': 'Esteticista',
         },
       ],
     },
@@ -43,6 +48,8 @@ try {
   assert.equal(busca.cliente.name, 'Neusa Exemplo');
   assert.equal(busca.cliente.email, 'neusa@example.com');
   assert.equal(busca.cliente.cep, '02812260');
+  assert.equal(busca.cliente.address, 'Rua Topázio Amarelo, 29, Jardim Paulistano');
+  assert.equal(busca.cliente.notes, 'Segmento: Esteticista');
 
   const atualizado = await ok(`/api/customers/${contato.id}`, {
     method: 'PATCH',
