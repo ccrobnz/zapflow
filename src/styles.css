@@ -2595,6 +2595,7 @@ html.sem-transicao *::after {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  cursor: pointer;
 }
 
 .fio-item {
