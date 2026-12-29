@@ -116,6 +116,8 @@ export interface Contact {
   setor_id?: string | null;
   /** Quando o atendimento foi finalizado (reabre se o cliente escrever depois). */
   finalizada_em?: string | null;
+  /** Última vez que a conversa foi aberta e visualizada pela equipe. */
+  lida_em?: string | null;
 }
 
 export interface ChatMessage {

@@ -1244,7 +1244,7 @@ export default function App() {
   );
 
   // Multiatendimento: quem atende cada conversa, a fila e os números da unidade.
-  const [filaFiltro, setFilaFiltro] = useState<'minhas' | 'fila' | 'todas'>('todas');
+  const [filaFiltro, setFilaFiltro] = useState<'minhas' | 'fila' | 'todas' | 'encerradas'>('todas');
   const [numeroFiltro, setNumeroFiltro] = useState('');
   // Setores (como no Pulso): a Central de atendimento aparece no lugar da conversa.
   const [setorFiltro, setSetorFiltro] = useState<SetorFiltro>('all');
@@ -1268,8 +1268,8 @@ export default function App() {
     carregarAtendimento();
     setCentralAberta(true);
   }, [tab, carregarAtendimento]);
-  async function mudarAtendimento(contactId: string, acao: 'assumir' | 'liberar' | 'transferir' | 'setor' | 'finalizar' | 'reabrir', userId?: string, setorId?: string | null) {
-    const r = await fetch(`/api/conversas/${contactId}/atendimento`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao, userId, setorId }) });
+  async function mudarAtendimento(contactId: string, acao: 'assumir' | 'liberar' | 'transferir' | 'setor' | 'finalizar' | 'reabrir', userId?: string, setorId?: string | null, semMensagem = false) {
+    const r = await fetch(`/api/conversas/${contactId}/atendimento`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao, userId, setorId, semMensagem }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return showToast(j.error || 'Não foi possível mudar o atendimento.');
     const setorNome = atendimento.setores.find((x) => x.id === setorId)?.nome;
@@ -1281,14 +1281,33 @@ export default function App() {
           : acao === 'setor'
             ? setorNome ? `Conversa na fila de ${setorNome}.` : 'Conversa sem setor.'
             : acao === 'finalizar'
-              ? 'Atendimento finalizado. Se o cliente voltar a escrever, ele reabre.'
+              ? semMensagem
+                ? 'Conversa concluída e movida para Encerradas.'
+                : 'Atendimento finalizado. Se o cliente voltar a escrever, ele reabre.'
               : acao === 'reabrir'
                 ? 'Atendimento reaberto.'
                 : `Conversa transferida para ${j.atendenteNome}.`
     );
     // Finalizar pode ter mandado a mensagem de encerramento: ela aparece na conversa.
     await Promise.all([loadBootstrap(), recarregarCentral(), acao === 'finalizar' ? loadMessages(contactId) : null]);
+    if (acao === 'finalizar' && semMensagem) setFilaFiltro('encerradas');
+    if (acao === 'reabrir') setFilaFiltro('todas');
   }
+  const conversaLidaRef = useRef('');
+  useEffect(() => {
+    if (tab !== 'inbox' || centralAberta || !selectedContactId) return;
+    const contato = data?.contacts.find((c) => c.id === selectedContactId);
+    if (!contato) return;
+    const chave = `${contato.id}:${contato.last_message_at || ''}`;
+    if (conversaLidaRef.current === chave) return;
+    conversaLidaRef.current = chave;
+    fetch(`/api/conversas/${contato.id}/lida`, { method: 'POST' })
+      .then((r) => {
+        if (r.ok) void recarregarCentral();
+      })
+      .catch(() => {});
+  }, [tab, centralAberta, selectedContactId, data?.contacts, recarregarCentral]);
+
   // Distribuição automática: avisa quando chega conversa nova para mim.
   const minhasAntes = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -1324,17 +1343,30 @@ export default function App() {
       return true;
     });
   }, [data, atendimento, numeroFiltro, setorFiltro]);
+  const conversaEncerrada = (c: Contact) =>
+    Boolean(c.finalizada_em && Date.parse(c.finalizada_em) >= Date.parse(c.last_message_at || ''));
   const contagemFila = useMemo(
     () => ({
-      minhas: contatosDaCaixa.filter((c) => c.atendente_id && c.atendente_id === atendimento.eu).length,
-      fila: contatosDaCaixa.filter((c) => !c.atendente_id).length,
-      todas: contatosDaCaixa.length,
+      minhas: contatosDaCaixa.filter((c) => !conversaEncerrada(c) && c.atendente_id && c.atendente_id === atendimento.eu).length,
+      fila: contatosDaCaixa.filter((c) => !conversaEncerrada(c) && !c.atendente_id).length,
+      todas: contatosDaCaixa.filter((c) => !conversaEncerrada(c)).length,
+      encerradas: contatosDaCaixa.filter((c) => conversaEncerrada(c)).length,
     }),
     [contatosDaCaixa, atendimento.eu]
   );
 
   const filteredContacts = useMemo(() => {
-    const list = contatosDaCaixa.filter((c) => (filaFiltro === 'minhas' ? c.atendente_id && c.atendente_id === atendimento.eu : filaFiltro === 'fila' ? !c.atendente_id : true));
+    const list = contatosDaCaixa.filter((c) =>
+      filaFiltro === 'encerradas'
+        ? conversaEncerrada(c)
+        : conversaEncerrada(c)
+          ? false
+          : filaFiltro === 'minhas'
+            ? c.atendente_id && c.atendente_id === atendimento.eu
+            : filaFiltro === 'fila'
+              ? !c.atendente_id
+              : true
+    );
     const q = contactSearch.trim().toLowerCase();
     if (!q) return list;
     return list.filter(
@@ -2463,6 +2495,7 @@ export default function App() {
                           ['minhas', 'Minhas'],
                           ['fila', 'Fila'],
                           ['todas', 'Todas'],
+                          ['encerradas', 'Encerradas'],
                         ] as const
                       ).filter(([id]) => id !== 'fila' || eu.dono || atendimento.veTodas || (eu.permissoes.especiais || []).includes('atender_fila')).map(([id, nome]) => (
                         <button key={id} type="button" role="tab" aria-selected={filaFiltro === id} className={`fila-aba ${filaFiltro === id ? 'on' : ''}`} onClick={() => setFilaFiltro(id)}>
@@ -2730,6 +2763,17 @@ export default function App() {
                         <button className="btn btn-acao" type="button" style={{ minHeight: 34, padding: '4px 13px', fontSize: 12.5 }} onClick={() => handleGenerateProposal(selectedContact.id, selectedContact.recommended_product_id)}>
                           <FileText size={14} /> Proposta
                         </button>
+                        {!conversaEncerrada(selectedContact) && (
+                          <button
+                            className="btn"
+                            type="button"
+                            style={{ minHeight: 34, padding: '4px 13px', fontSize: 12.5, fontWeight: 700 }}
+                            title="Move a conversa para Encerradas, sem enviar mensagem para a cliente"
+                            onClick={() => mudarAtendimento(selectedContact.id, 'finalizar', undefined, null, true)}
+                          >
+                            <Check size={14} /> Concluída
+                          </button>
+                        )}
                         <button
                           className="topbar-circle-btn"
                           type="button"
