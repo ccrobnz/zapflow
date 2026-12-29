@@ -1075,6 +1075,10 @@ export default function App() {
 
   // Conversa aberta agora: resposta atrasada de outra conversa (troca rápida de contato) é descartada.
   const openContactRef = useRef(selectedContactId);
+  const conversaMensagensRef = useRef<HTMLDivElement | null>(null);
+  const conversaPertoDoFimRef = useRef(true);
+  const conversaAnteriorRef = useRef('');
+  const ultimaMensagemRef = useRef('');
   // Versão da lista de clientes que está na tela (ver /api/contacts?versao=).
   const versaoContatosRef = useRef('');
   useEffect(() => {
@@ -1149,6 +1153,28 @@ export default function App() {
     if (selectedContactId && podeAba('inbox')) loadMessages(selectedContactId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContactId, eu.carregado]);
+
+  // Rolagem automática: abre no fim e acompanha mensagens novas quando a pessoa já está perto do fim.
+  // Se ela subiu para reler o histórico, uma mensagem do cliente não puxa a tela para baixo.
+  useEffect(() => {
+    if (tab !== 'inbox' || !selectedContactId || messages.length === 0) return;
+    const ultima = messages[messages.length - 1];
+    const trocouConversa = conversaAnteriorRef.current !== selectedContactId;
+    const chegouMensagem = ultimaMensagemRef.current !== ultima.id;
+    conversaAnteriorRef.current = selectedContactId;
+    ultimaMensagemRef.current = ultima.id;
+    if (!trocouConversa && !chegouMensagem) return;
+
+    const minhaMensagem = ultima.sender !== 'client';
+    if (!trocouConversa && !minhaMensagem && !conversaPertoDoFimRef.current) return;
+
+    requestAnimationFrame(() => {
+      const el = conversaMensagensRef.current;
+      if (!el) return;
+      el.scrollTo({ top: el.scrollHeight, behavior: trocouConversa ? 'auto' : 'smooth' });
+      conversaPertoDoFimRef.current = true;
+    });
+  }, [tab, selectedContactId, messages]);
 
   // Conversas ao vivo: com a aba Conversas aberta, busca mensagens e lista de contatos a cada 4 s
   // (e na hora em que a janela volta ao foco). Antes só atualizava com F5.
@@ -2635,7 +2661,14 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="conversa-mensagens wa-chat">
+                    <div
+                      className="conversa-mensagens wa-chat"
+                      ref={conversaMensagensRef}
+                      onScroll={(e) => {
+                        const el = e.currentTarget;
+                        conversaPertoDoFimRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+                      }}
+                    >
                       {messages.map((m, idx) => {
                         const hhmm = horaWa(m.created_at);
                         const isClient = m.sender === 'client';
