@@ -633,7 +633,8 @@ export function seedDefaults() {
 
   // Clientes, produtos, pedidos e despesas de exemplo só na unidade principal:
   // unidade nova da rede nasce limpa (e não suja o mapa com clientes de mentira).
-  if (!ehUnidadePrincipal()) return;
+  // Depois que o dono limpa os exemplos, eles não voltam ao reiniciar.
+  if (!ehUnidadePrincipal() || getSettingDaUnidade('demo_cleared')) return;
 
   // Seed example products (clearly labeled as examples)
   const prodCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
@@ -745,6 +746,55 @@ export function seedDefaults() {
       now
     );
   }
+}
+
+/**
+ * Remove somente os registros de demonstração criados por seedDefaults().
+ * Dados reais, agentes e o fluxo principal são preservados. A marca
+ * demo_cleared impede que os exemplos sejam recriados na próxima abertura.
+ */
+export function clearDemoData() {
+  const demoContacts = ['cnt_demo1', 'cnt_demo2'];
+  const demoProducts = ['prod_site', 'prod_nutri', 'prod_adv', 'prod_kit'];
+  const placeholders = (items) => items.map(() => '?').join(', ');
+  const tableExists = (name) =>
+    Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  const removed = {};
+
+  db.exec('BEGIN');
+  try {
+    if (tableExists('order_item_snapshots')) {
+      removed.orderSnapshots = db
+        .prepare("DELETE FROM order_item_snapshots WHERE order_id = 'ord_demo1'")
+        .run().changes;
+    }
+    removed.orders = db.prepare("DELETE FROM orders WHERE id = 'ord_demo1'").run().changes;
+    removed.expenses = db.prepare("DELETE FROM expenses WHERE id = 'exp_demo1'").run().changes;
+
+    // Desliga referências opcionais antes de apagar produtos e fornecedor.
+    db.prepare(
+      `UPDATE contacts SET recommended_product_id = NULL
+       WHERE recommended_product_id IN (${placeholders(demoProducts)})`
+    ).run(...demoProducts);
+    db.prepare("UPDATE products SET supplier_id = NULL WHERE supplier_id = 'sup_demo1'").run();
+
+    // Mensagens, propostas e reuniões dos contatos demo caem por ON DELETE CASCADE.
+    removed.contacts = db
+      .prepare(`DELETE FROM contacts WHERE id IN (${placeholders(demoContacts)})`)
+      .run(...demoContacts).changes;
+    removed.products = db
+      .prepare(`DELETE FROM products WHERE id IN (${placeholders(demoProducts)})`)
+      .run(...demoProducts).changes;
+    removed.suppliers = db.prepare("DELETE FROM suppliers WHERE id = 'sup_demo1'").run().changes;
+
+    setSettingDaUnidade('demo_cleared', true);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  return removed;
 }
 
 aoAbrirUnidade(seedDefaults);

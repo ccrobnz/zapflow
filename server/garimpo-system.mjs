@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, setSetting, uid, comUnidade, inicioDoDiaLocal } from './db.mjs';
+import { db, getSetting, setSetting, uid, comUnidade, inicioDoDiaLocal, clearDemoData } from './db.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -1095,6 +1095,15 @@ export function registerSystemRoutes(app, deps) {
     }
     setSetting('system_config', next);
     res.json({ ok: true, config: next });
+  });
+
+  app.post('/api/system/clear-demo', (_req, res) => {
+    try {
+      const removed = clearDemoData();
+      res.json({ ok: true, removed });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: 'Não foi possível limpar os dados de exemplo.' });
+    }
   });
 
   app.post('/api/system/profile/avatar', (req, res) => {
