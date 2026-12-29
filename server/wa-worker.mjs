@@ -124,8 +124,10 @@ async function conectar() {
         if (!midia) continue;
       }
       // Contas novas chegam como @lid: o número real vem em senderPn.
-      const pnJid = remoteJid.endsWith('@lid') ? m.key.senderPn || remoteJid : remoteJid;
-      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: pnJid.endsWith('@lid'), nome: m.pushName, texto, waId: m.key.id, midia });
+      // Mesmo com o número real, a resposta precisa ir para o JID @lid original.
+      const ehLid = remoteJid.endsWith('@lid');
+      const pnJid = ehLid ? m.key.senderPn || remoteJid : remoteJid;
+      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: ehLid, nome: m.pushName, texto, waId: m.key.id, midia });
     }
   });
 }
