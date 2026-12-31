@@ -10,7 +10,7 @@
 //   número → servidor: { tipo: 'status', ... } | { tipo: 'entrada', ... } | { tipo: 'minha', ... } | { tipo: 'resposta', id, ... }
 import fs from 'node:fs';
 import path from 'node:path';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState, downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { filaPorConversa } from './wa-fila.mjs';
@@ -85,11 +85,9 @@ async function conectar() {
   fs.mkdirSync(AUTH_DIR, { recursive: true });
   avisar({ tipo: 'status', status: 'connecting' });
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  let version;
-  try {
-    version = (await fetchLatestBaileysVersion()).version;
-  } catch {}
-  sock = makeWASocket({ version, auth: state, printQRInTerminal: false, logger: pino({ level: 'silent' }), browser: ['ZapFlow OS', 'Chrome', '1.0.0'], syncFullHistory: false });
+  // Usa a versão do WhatsApp Web que acompanha a biblioteca. Buscar uma versão mais nova
+  // que a biblioteca conhece pode conectar sem receber mensagens.
+  sock = makeWASocket({ auth: state, printQRInTerminal: false, logger: pino({ level: 'silent' }), browser: ['ZapFlow OS', 'Chrome', '1.0.0'], syncFullHistory: false });
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
@@ -131,15 +129,12 @@ async function conectar() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    console.log('[whatsapp] evento', type, 'mensagens', messages?.length || 0);
     if (type !== 'notify' && type !== 'append') return;
-    for (const bruto of messages) {
-      const m = { ...bruto, message: bruto.message?.ephemeralMessage?.message || bruto.message?.viewOnceMessage?.message || bruto.message?.viewOnceMessageV2?.message || bruto.message?.documentWithCaptionMessage?.message || bruto.message };
+    for (const m of messages) {
       if (!m.message) continue;
       const remoteJid = m.key.remoteJid || '';
       if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
-      lembrarExpiracao(remoteJid, expiracaoDaMensagem(bruto.message));
-      console.log('[whatsapp] mensagem', type, m.key.fromMe ? 'minha' : 'cliente', remoteJid.split('@')[1] || 'sem-jid', Object.keys(m.message)[0] || 'sem-conteudo');
+      lembrarExpiracao(remoteJid, expiracaoDaMensagem(m.message));
       if (m.key.fromMe) {
         // Resposta digitada no celular: o servidor registra na conversa como do atendente.
         const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
