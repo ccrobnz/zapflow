@@ -1281,6 +1281,23 @@ export default function App() {
   // Setores (como no Pulso): a Central de atendimento aparece no lugar da conversa.
   const [setorFiltro, setSetorFiltro] = useState<SetorFiltro>('all');
   const [centralAberta, setCentralAberta] = useState(true);
+
+  useEffect(() => {
+    if (tab !== 'inbox' || centralAberta || !selectedContactId) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.tagName === 'SELECT' || alvo.isContentEditable)) {
+        alvo.blur();
+        return;
+      }
+      setCentralAberta(true);
+      setMobileConversationOpen(false);
+    };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [tab, centralAberta, selectedContactId]);
+
   const [gerindoSetores, setGerindoSetores] = useState(false);
   const { central, recarregar: recarregarCentral } = useCentralAtendimento(tab === 'inbox');
   const [atendimento, setAtendimento] = useState<{
@@ -1314,7 +1331,7 @@ export default function App() {
             ? setorNome ? `Conversa na fila de ${setorNome}.` : 'Conversa sem setor.'
             : acao === 'finalizar'
               ? semMensagem
-                ? 'Conversa concluída e movida para Encerradas.'
+                ? 'Conversa concluída.'
                 : 'Atendimento finalizado. Se o cliente voltar a escrever, ele reabre.'
               : acao === 'reabrir'
                 ? 'Atendimento reaberto.'
@@ -1322,7 +1339,7 @@ export default function App() {
     );
     // Finalizar pode ter mandado a mensagem de encerramento: ela aparece na conversa.
     await Promise.all([loadBootstrap(), recarregarCentral(), acao === 'finalizar' ? loadMessages(contactId) : null]);
-    if (acao === 'finalizar' && semMensagem) setFilaFiltro('encerradas');
+    if (acao === 'finalizar' && semMensagem) { setFilaFiltro('todas'); setCentralAberta(true); setMobileConversationOpen(false); }
     if (acao === 'reabrir') setFilaFiltro('todas');
   }
   const conversaLidaRef = useRef('');
