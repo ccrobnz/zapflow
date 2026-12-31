@@ -31,14 +31,14 @@ const publico = (r) => ({
 });
 
 export function lembretesComoMensagens(contactId) {
-  return db.prepare('SELECT * FROM lembretes WHERE contact_id = ? ORDER BY vence_em ASC').all(contactId).map((r) => ({
+  return db.prepare("SELECT * FROM lembretes WHERE contact_id = ? AND (status = 'concluido' OR vence_em <= ?) ORDER BY vence_em ASC").all(contactId, agora()).map((r) => ({
     id: r.id,
     contact_id: r.contact_id,
     sender: 'reminder',
     agent_name: r.autor_nome,
     body: r.texto,
     meta: { lembrete: publico(r) },
-    created_at: r.vence_em <= agora() ? r.vence_em : r.created_at,
+    created_at: r.vence_em,
   }));
 }
 

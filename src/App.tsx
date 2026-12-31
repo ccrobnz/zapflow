@@ -1281,6 +1281,23 @@ export default function App() {
   // Setores (como no Pulso): a Central de atendimento aparece no lugar da conversa.
   const [setorFiltro, setSetorFiltro] = useState<SetorFiltro>('all');
   const [centralAberta, setCentralAberta] = useState(true);
+
+  useEffect(() => {
+    if (tab !== 'inbox' || centralAberta || !selectedContactId) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.tagName === 'SELECT' || alvo.isContentEditable)) {
+        alvo.blur();
+        return;
+      }
+      setCentralAberta(true);
+      setMobileConversationOpen(false);
+    };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [tab, centralAberta, selectedContactId]);
+
   const [gerindoSetores, setGerindoSetores] = useState(false);
   const { central, recarregar: recarregarCentral } = useCentralAtendimento(tab === 'inbox');
   const [atendimento, setAtendimento] = useState<{
