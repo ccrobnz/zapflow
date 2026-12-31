@@ -156,7 +156,12 @@ function recordSendResult(messageId, result) {
  * Só para contato que já existe: conversa pessoal do número não vira lead.
  * @param {{ phone: string, text: string, waId?: string }} input
  */
-export function recordOutgoingFromPhone({ phone, text, waId, numeroId = null }) {
+const isoDoTimestamp = (timestamp) => {
+  const segundos = Number(timestamp);
+  return Number.isFinite(segundos) && segundos > 0 ? new Date(segundos * 1000).toISOString() : new Date().toISOString();
+};
+
+export function recordOutgoingFromPhone({ phone, text, waId, numeroId = null, timestamp = null }) {
   const clean = String(phone || '').replace(/\D/g, '');
   const body = String(text || '').trim();
   if (!clean || !body) return null;
@@ -165,13 +170,13 @@ export function recordOutgoingFromPhone({ phone, text, waId, numeroId = null }) 
   }
   const contact = contatoPorTelefone(db, clean);
   if (!contact) return { ignored: true };
-  const now = new Date().toISOString();
+  const now = isoDoTimestamp(timestamp);
   const id = uid('msg');
   db.prepare(
     "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'human', 'Celular', ?, ?, ?)"
   ).run(id, contact.id, body, JSON.stringify({ waId: waId || null, fromPhone: true, sent: true, ...(numeroId ? { numeroId } : {}) }), now);
-  db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
-  pauseAutomation(contact.id);
+  db.prepare('UPDATE contacts SET last_message_at = MAX(COALESCE(last_message_at, ?), ?) WHERE id = ?').run(now, now, contact.id);
+  if (Date.now() - Date.parse(now) < 10 * 60_000) pauseAutomation(contact.id);
   return { contactId: contact.id, messageId: id };
 }
 
@@ -262,7 +267,7 @@ function encaminharTransferidos() {
 let lerAjusteTransferencia = () => true;
 import('./ajustes.mjs').then((m) => (lerAjusteTransferencia = m.lerAjuste)).catch(() => {});
 
-export async function handleInboundMessage({ phone, name, text, waId, send, meta = {}, skipAutomation = false, numeroId = null, respostaAutomatica = true, saltos = 0 }) {
+export async function handleInboundMessage({ phone, name, text, waId, send, meta = {}, skipAutomation = false, numeroId = null, respostaAutomatica = true, saltos = 0, timestamp = null, historico = false }) {
   const clean = String(phone || '').replace(/\D/g, '');
   const body = String(text || '').trim();
   if (!clean || !body) return null;
@@ -271,7 +276,7 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
   if (waId && db.prepare("SELECT 1 FROM messages WHERE json_extract(meta_json, '$.waId') = ? LIMIT 1").get(waId)) {
     return { duplicate: true };
   }
-  const now = new Date().toISOString();
+  const now = isoDoTimestamp(timestamp);
 
   // Cadastrado na mão sem o 55, ou com o 9 que o WhatsApp não manda: continua sendo a mesma pessoa.
   let contact = contatoPorTelefone(db, clean);
@@ -287,11 +292,11 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
       db.prepare(
         "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'client', NULL, ?, ?, ?)"
       ).run(uid('msg'), contact.id, body, JSON.stringify({ ...(waId ? { waId } : {}), ...meta, encaminhadaPara: contact.transferido_para_nome }), now);
-      db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
+      db.prepare('UPDATE contacts SET last_message_at = MAX(COALESCE(last_message_at, ?), ?) WHERE id = ?').run(now, now, contact.id);
       const destino = contact.transferido_para;
       const deOnde = unidadeAtualId();
       const r = await naUnidade(destino, () =>
-        handleInboundMessage({ phone: clean, name, text: body, waId: null, send, meta: { ...meta, ...(waId ? { waIdOrigem: waId } : {}), veioPelaUnidade: deOnde }, skipAutomation, numeroId: null, respostaAutomatica, saltos: saltos + 1 })
+        handleInboundMessage({ phone: clean, name, text: body, waId: null, send, meta: { ...meta, ...(waId ? { waIdOrigem: waId } : {}), veioPelaUnidade: deOnde }, skipAutomation, numeroId: null, respostaAutomatica, saltos: saltos + 1, timestamp, historico })
       );
       return { ...(r || {}), encaminhada: destino };
     }
@@ -304,7 +309,7 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
     ).run(cid, name || `Lead ${clean.slice(-4)}`, clean, now, now);
     contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(cid);
   } else {
-    db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
+    db.prepare('UPDATE contacts SET last_message_at = MAX(COALESCE(last_message_at, ?), ?) WHERE id = ?').run(now, now, contact.id);
     // Lead criado por um site sem assinatura: o nome foi digitado por qualquer um. Quando a
     // pessoa escreve de verdade, vale o nome do WhatsApp dela (e a resposta não usa o outro).
     let dossie = {};
@@ -324,7 +329,7 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
   db.prepare(
     "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'client', NULL, ?, ?, ?)"
   ).run(uid('msg'), contact.id, body, JSON.stringify({ ...(waId ? { waId } : {}), ...(numeroId ? { numeroId } : {}), ...meta }), now);
-  for (const fn of aoChegar) {
+  for (const fn of historico ? [] : aoChegar) {
     try {
       fn(contact.id);
     } catch (err) {
@@ -334,7 +339,7 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
 
   // O cliente respondeu algo que o sistema perguntou (aprovação, aceite, nota): registra antes de qualquer automação.
   // Vale mesmo com um atendente na conversa: é a decisão do cliente, não uma conversa.
-  for (const fn of interpretes) {
+  for (const fn of historico ? [] : interpretes) {
     let r = null;
     try {
       r = await fn({ contactId: contact.id, texto: body });
