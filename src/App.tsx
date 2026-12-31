@@ -1331,7 +1331,7 @@ export default function App() {
             ? setorNome ? `Conversa na fila de ${setorNome}.` : 'Conversa sem setor.'
             : acao === 'finalizar'
               ? semMensagem
-                ? 'Conversa concluída e movida para Encerradas.'
+                ? 'Conversa concluída.'
                 : 'Atendimento finalizado. Se o cliente voltar a escrever, ele reabre.'
               : acao === 'reabrir'
                 ? 'Atendimento reaberto.'
@@ -1339,7 +1339,7 @@ export default function App() {
     );
     // Finalizar pode ter mandado a mensagem de encerramento: ela aparece na conversa.
     await Promise.all([loadBootstrap(), recarregarCentral(), acao === 'finalizar' ? loadMessages(contactId) : null]);
-    if (acao === 'finalizar' && semMensagem) setFilaFiltro('encerradas');
+    if (acao === 'finalizar' && semMensagem) { setFilaFiltro('todas'); setCentralAberta(true); setMobileConversationOpen(false); }
     if (acao === 'reabrir') setFilaFiltro('todas');
   }
   const conversaLidaRef = useRef('');
