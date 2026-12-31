@@ -131,22 +131,22 @@ async function conectar() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    console.log('[whatsapp] evento', type, 'mensagens', messages?.length || 0);
     if (type !== 'notify' && type !== 'append') return;
-    for (const m of messages) {
+    for (const bruto of messages) {
+      const m = { ...bruto, message: bruto.message?.ephemeralMessage?.message || bruto.message?.viewOnceMessage?.message || bruto.message?.viewOnceMessageV2?.message || bruto.message?.documentWithCaptionMessage?.message || bruto.message };
       if (!m.message) continue;
       const remoteJid = m.key.remoteJid || '';
       if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
-      lembrarExpiracao(remoteJid, expiracaoDaMensagem(m.message));
-      const timestamp = Number(m.messageTimestamp?.low ?? m.messageTimestamp ?? 0) || null;
+      lembrarExpiracao(remoteJid, expiracaoDaMensagem(bruto.message));
+      console.log('[whatsapp] mensagem', type, m.key.fromMe ? 'minha' : 'cliente', remoteJid.split('@')[1] || 'sem-jid', Object.keys(m.message)[0] || 'sem-conteudo');
       if (m.key.fromMe) {
-        // Resposta digitada no celular ou WhatsApp Web: registra na conversa como do atendente.
-        const texto = m.message.conversation || m.message.extendedTextMessage?.text || m.message.imageMessage?.caption || m.message.videoMessage?.caption || m.message.documentMessage?.caption || (m.message.imageMessage ? '[imagem enviada pelo celular]' : m.message.videoMessage ? '[vídeo enviado pelo celular]' : m.message.audioMessage ? '[áudio enviado pelo celular]' : m.message.documentMessage ? '[documento enviado pelo celular]' : '');
-        if (texto.trim() && !enviadasPorAqui.has(m.key.id)) avisar({ tipo: 'minha', remoteJid, texto, waId: m.key.id, timestamp });
+        // Resposta digitada no celular: o servidor registra na conversa como do atendente.
+        const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
+        if (texto.trim() && !enviadasPorAqui.has(m.key.id)) avisar({ tipo: 'minha', remoteJid, texto, waId: m.key.id });
         continue;
       }
-      // 'append' traz o que chegou enquanto o ZapFlow estava fora do ar ou reconectando.
-      // Precisa entrar na conversa, senão o histórico fica furado. O servidor marca como
-      // histórico para não disparar automação em mensagem antiga.
+      if (type !== 'notify') continue;
       const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
       let midia = null;
       if (!texto.trim()) {
@@ -161,7 +161,7 @@ async function conectar() {
       // Mesmo com o número real, a resposta precisa ir para o JID @lid original.
       const ehLid = remoteJid.endsWith('@lid');
       const pnJid = ehLid ? m.key.senderPn || remoteJid : remoteJid;
-      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: ehLid, nome: m.pushName, texto, waId: m.key.id, midia, timestamp, historico: type === 'append' });
+      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: ehLid, nome: m.pushName, texto, waId: m.key.id, midia });
     }
   });
 }
