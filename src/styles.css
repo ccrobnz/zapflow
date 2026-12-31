@@ -19101,11 +19101,17 @@ html[data-theme='dark'] .auth-error {
 .fila-abas {
   display: flex;
   gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 3px;
   border-radius: var(--raio-pilula);
   background: var(--rebaixo);
 }
+.fila-abas::-webkit-scrollbar { display: none; }
 .fila-aba {
+  flex: 0 0 auto;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 5px;

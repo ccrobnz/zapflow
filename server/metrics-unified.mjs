@@ -187,22 +187,15 @@ export function computeUnifiedMetrics({
   let awaitingReplyCount = 0;
   let totalConversations = 0;
   try {
-    const lastMsgs = db
-      .prepare(
-        `SELECT m.contact_id, m.sender
-         FROM messages m
-         INNER JOIN (
-           SELECT contact_id, MAX(created_at) AS max_at FROM messages GROUP BY contact_id
-         ) latest ON latest.contact_id = m.contact_id AND latest.max_at = m.created_at`
-      )
-      .all();
-    const seen = new Set();
-    for (const row of lastMsgs) {
-      if (seen.has(row.contact_id)) continue;
-      seen.add(row.contact_id);
-      totalConversations += 1;
-      if (row.sender === 'client') awaitingReplyCount += 1;
-    }
+    const rows = db.prepare(`
+      SELECT c.id, c.finalizada_em, c.lida_em,
+        (SELECT MAX(m.created_at) FROM messages m WHERE m.contact_id = c.id AND m.sender = 'client') ult_cliente,
+        EXISTS (SELECT 1 FROM lembretes l WHERE l.contact_id = c.id AND l.status = 'aberto' AND l.vence_em <= ?) lembrete_vencido
+      FROM contacts c
+      WHERE EXISTS (SELECT 1 FROM messages m WHERE m.contact_id = c.id)
+    `).all(new Date().toISOString());
+    totalConversations = rows.length;
+    awaitingReplyCount = rows.filter((r) => r.lembrete_vencido || (r.ult_cliente && !r.finalizada_em && (!r.lida_em || r.ult_cliente > r.lida_em))).length;
   } catch {}
   const messagesToday = safeTableCount('SELECT COUNT(*) as c FROM messages WHERE created_at >= ?', `${today}T00:00:00.000Z`);
   const messagesPeriod = safeTableCount('SELECT COUNT(*) as c FROM messages WHERE created_at >= ?', sinceIso);
