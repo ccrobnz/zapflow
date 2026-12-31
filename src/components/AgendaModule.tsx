@@ -534,6 +534,11 @@ export function AgendaModule({
                           </span>
                         </button>
                       ))}
+                      {lembretes.filter((l) => { const d = new Date(l.venceEm); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return iso === wd.iso && String(d.getHours()).padStart(2, '0') === hh; }).map((l) => (
+                        <button key={l.id} type="button" onClick={(e) => { e.stopPropagation(); abrirEdicaoLembrete(l); }} title="Editar lembrete" style={{ display: 'block', width: '100%', marginTop: 4, padding: '5px 7px', borderRadius: 8, border: '1px solid #f59e0b', background: '#fef3c7', color: '#92400e', fontSize: 11, fontWeight: 700, textAlign: 'left', cursor: 'pointer' }}>
+                          Lembrete · {l.cliente || 'Cliente'}
+                        </button>
+                      ))}
                     </section>
                   );
                 })}
@@ -544,12 +549,12 @@ export function AgendaModule({
 
         {/* Direita: Mini-Calendário + Disponibilidade + Compromissos do Dia */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => { setLembretesAbertos((v) => !v); void carregarLembretes(); }}>
+          <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center', background: '#fef3c7', borderColor: '#f59e0b', color: '#92400e', fontWeight: 700 }} onClick={() => { setLembretesAbertos((v) => !v); void carregarLembretes(); }}>
             <Bell size={15} /> Lembretes {lembretes.length > 0 ? `(${lembretes.length})` : ''}
           </button>
 
           {lembretesAbertos && (
-            <section className="trk-panel">
+            <section className="trk-panel" style={{ maxHeight: 360, overflowY: 'auto' }}>
               <div className="trk-panel-head">
                 <div>
                   <h3>Lembretes programados</h3>
@@ -599,7 +604,7 @@ export function AgendaModule({
                 <div key={i} className="cal-semana">{w}</div>
               ))}
               {cells.map((c) => {
-                const items = activeMeetings.filter((m) => m.scheduled_at.startsWith(c.iso));
+                const items = activeMeetings.filter((m) => m.scheduled_at.startsWith(c.iso)); const temLembrete = lembretes.some((l) => { const d = new Date(l.venceEm); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === c.iso; });
                 return (
                   <button
                     key={c.iso}
@@ -608,7 +613,7 @@ export function AgendaModule({
                     onClick={() => setSelectedDay(c.iso)}
                   >
                     <span className="cal-dia-num">{c.day}</span>
-                    {items.length > 0 && <span className="cal-dia-ponto" aria-hidden="true" />}
+                    {(items.length > 0 || temLembrete) && <span className="cal-dia-ponto" aria-hidden="true" style={temLembrete ? { background: '#f59e0b' } : undefined} />}
                   </button>
                 );
               })}
