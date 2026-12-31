@@ -19099,6 +19099,8 @@ html[data-theme='dark'] .auth-error {
 
 /* ─── Fase 2: multiatendimento na caixa de entrada ────────────────────────── */
 .fila-abas {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   gap: 2px;
   max-width: 100%;
