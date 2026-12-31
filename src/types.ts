@@ -118,12 +118,15 @@ export interface Contact {
   finalizada_em?: string | null;
   /** Última vez que a conversa foi aberta e visualizada pela equipe. */
   lida_em?: string | null;
+  ultima_cliente_em?: string | null;
+  lembrete_vencido_em?: string | null;
+  lembretes_vencidos?: number;
 }
 
 export interface ChatMessage {
   id: string;
   contact_id: string;
-  sender: 'client' | 'ai' | 'human' | 'system' | 'note'; // 'note' = nota interna, só a equipe vê
+  sender: 'client' | 'ai' | 'human' | 'system' | 'note' | 'reminder'; // 'note' = nota interna, só a equipe vê
   agent_name?: string | null;
   body: string;
   meta?: {

@@ -43,6 +43,7 @@ import { registerRelatoriosRedeRoutes } from './relatorios-rede.mjs';
 import { registerAtendimentoRoutes, assumirSeLivre, autorDaMensagem } from './atendimento.mjs';
 import { registerSetoresRoutes } from './setores.mjs';
 import { registerNotasInternasRoutes, notasComoMensagens } from './notas-internas.mjs';
+import { registerLembretesRoutes, lembretesComoMensagens } from './lembretes.mjs';
 import { registerRastroRoutes, autorDaRequisicao } from './rastro.mjs';
 import { registerProcessosRoutes } from './processos.mjs';
 import { registerAjustesRoutes } from './ajustes.mjs';
@@ -370,7 +371,7 @@ app.get('/api/contacts', (req, res) => {
   res.set('X-Contatos-Versao', versao);
   if (req.query?.versao && String(req.query.versao) === versao) return res.status(204).end();
   res.json(
-    db.prepare('SELECT * FROM contacts ORDER BY sort_order ASC, COALESCE(last_message_at, created_at) DESC').all().map((c) => ({
+    db.prepare(`SELECT c.*, (SELECT MAX(m.created_at) FROM messages m WHERE m.contact_id = c.id AND m.sender = 'client') ultima_cliente_em, (SELECT MIN(l.vence_em) FROM lembretes l WHERE l.contact_id = c.id AND l.status = 'aberto' AND l.vence_em <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) lembrete_vencido_em, (SELECT COUNT(*) FROM lembretes l WHERE l.contact_id = c.id AND l.status = 'aberto' AND l.vence_em <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) lembretes_vencidos FROM contacts c ORDER BY sort_order ASC, COALESCE(last_message_at, created_at) DESC`).all().map((c) => ({
       ...c,
       dossier: JSON.parse(c.dossier_json || '{}'),
     }))
@@ -382,7 +383,7 @@ app.get('/api/bootstrap', async (req, res) => {
   const origin = `${req.protocol}://${req.get('host')}`;
   // Lida antes da lista: se algo gravar no meio, a próxima pergunta "mudou?" já pega.
   const versaoContatosAntes = versaoDosContatos();
-  const contacts = db.prepare('SELECT * FROM contacts ORDER BY sort_order ASC, COALESCE(last_message_at, created_at) DESC').all().map((c) => ({
+  const contacts = db.prepare(`SELECT c.*, (SELECT MAX(m.created_at) FROM messages m WHERE m.contact_id = c.id AND m.sender = 'client') ultima_cliente_em, (SELECT MIN(l.vence_em) FROM lembretes l WHERE l.contact_id = c.id AND l.status = 'aberto' AND l.vence_em <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) lembrete_vencido_em, (SELECT COUNT(*) FROM lembretes l WHERE l.contact_id = c.id AND l.status = 'aberto' AND l.vence_em <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) lembretes_vencidos FROM contacts c ORDER BY sort_order ASC, COALESCE(last_message_at, created_at) DESC`).all().map((c) => ({
     ...c,
     dossier: JSON.parse(c.dossier_json || '{}'),
   }));
@@ -547,6 +548,7 @@ registerNumerosRoutes(app);
 registerAtendimentoRoutes(app);
 registerSetoresRoutes(app);
 registerNotasInternasRoutes(app);
+registerLembretesRoutes(app);
 registerRastroRoutes(app);
 registerContratosRoutes(app);
 registerProcessosRoutes(app);
@@ -1226,7 +1228,7 @@ app.get('/api/contacts/:id/messages', (req, res) => {
   // ?notas=1: a tela da equipe pede as notas internas junto, na ordem do tempo.
   // Sem o parâmetro (integrações, MCP), a resposta continua só com as mensagens.
   if (req.query.notas === '1') {
-    const tudo = [...rows, ...notasComoMensagens(req.params.id)].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const tudo = [...rows, ...notasComoMensagens(req.params.id), ...lembretesComoMensagens(req.params.id)].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     return res.json(tudo);
   }
   res.json(rows);
