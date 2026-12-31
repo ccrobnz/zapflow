@@ -1953,8 +1953,8 @@ export default function App() {
                     {data.unifiedMetrics?.sidebar.inboxAwaiting}
                   </span>
                 ) : (
-                  <span className="nav-count" title="Total de conversas">
-                    {data.unifiedMetrics?.sidebar.inboxTotal ?? data.contacts.length}
+                  <span className="nav-count" title="Conversas novas não abertas">
+                    {data.unifiedMetrics?.sidebar.inboxAwaiting ?? 0}
                   </span>
                 ))}
               {sidebarMini && (data.unifiedMetrics?.sidebar.inboxAwaiting ?? 0) > 0 && (

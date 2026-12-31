@@ -195,7 +195,7 @@ export function computeUnifiedMetrics({
       WHERE EXISTS (SELECT 1 FROM messages m WHERE m.contact_id = c.id)
     `).all(new Date().toISOString());
     totalConversations = rows.length;
-    awaitingReplyCount = rows.filter((r) => r.lembrete_vencido || (r.ult_cliente && !r.finalizada_em && (!r.lida_em || r.ult_cliente > r.lida_em))).length;
+    awaitingReplyCount = rows.filter((r) => r.ult_cliente && !r.finalizada_em && (!r.lida_em || r.ult_cliente > r.lida_em)).length;
   } catch {}
   const messagesToday = safeTableCount('SELECT COUNT(*) as c FROM messages WHERE created_at >= ?', `${today}T00:00:00.000Z`);
   const messagesPeriod = safeTableCount('SELECT COUNT(*) as c FROM messages WHERE created_at >= ?', sinceIso);
