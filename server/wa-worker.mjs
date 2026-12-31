@@ -137,13 +137,16 @@ async function conectar() {
       const remoteJid = m.key.remoteJid || '';
       if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
       lembrarExpiracao(remoteJid, expiracaoDaMensagem(m.message));
+      const timestamp = Number(m.messageTimestamp?.low ?? m.messageTimestamp ?? 0) || null;
       if (m.key.fromMe) {
-        // Resposta digitada no celular: o servidor registra na conversa como do atendente.
-        const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
-        if (texto.trim() && !enviadasPorAqui.has(m.key.id)) avisar({ tipo: 'minha', remoteJid, texto, waId: m.key.id });
+        // Resposta digitada no celular ou WhatsApp Web: registra na conversa como do atendente.
+        const texto = m.message.conversation || m.message.extendedTextMessage?.text || m.message.imageMessage?.caption || m.message.videoMessage?.caption || m.message.documentMessage?.caption || (m.message.imageMessage ? '[imagem enviada pelo celular]' : m.message.videoMessage ? '[vídeo enviado pelo celular]' : m.message.audioMessage ? '[áudio enviado pelo celular]' : m.message.documentMessage ? '[documento enviado pelo celular]' : '');
+        if (texto.trim() && !enviadasPorAqui.has(m.key.id)) avisar({ tipo: 'minha', remoteJid, texto, waId: m.key.id, timestamp });
         continue;
       }
-      if (type !== 'notify') continue;
+      // 'append' traz o que chegou enquanto o ZapFlow estava fora do ar ou reconectando.
+      // Precisa entrar na conversa, senão o histórico fica furado. O servidor marca como
+      // histórico para não disparar automação em mensagem antiga.
       const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
       let midia = null;
       if (!texto.trim()) {
@@ -158,7 +161,7 @@ async function conectar() {
       // Mesmo com o número real, a resposta precisa ir para o JID @lid original.
       const ehLid = remoteJid.endsWith('@lid');
       const pnJid = ehLid ? m.key.senderPn || remoteJid : remoteJid;
-      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: ehLid, nome: m.pushName, texto, waId: m.key.id, midia });
+      avisar({ tipo: 'entrada', remoteJid, telefone: pnJid.replace(/[:@].+$/, ''), lid: ehLid, nome: m.pushName, texto, waId: m.key.id, midia, timestamp, historico: type === 'append' });
     }
   });
 }
