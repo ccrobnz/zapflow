@@ -366,7 +366,7 @@ async function tratarMensagemDoProcesso(est, m) {
   if (!numero?.ativo) return;
   if (m?.tipo === 'minha') {
     const phone = m.remoteJid.endsWith('@lid') ? db.prepare('SELECT phone FROM wa_jids WHERE jid = ?').get(m.remoteJid)?.phone : m.remoteJid.replace(/[:@].+$/, '');
-    if (phone) recordOutgoingFromPhone({ phone, text: m.texto, waId: m.waId, numeroId: numero.id });
+    if (phone) recordOutgoingFromPhone({ phone, text: m.texto, waId: m.waId, numeroId: numero.id, timestamp: m.timestamp });
     return;
   }
   if (m?.tipo === 'entrada') await receberDoQr(numero, m);
@@ -398,7 +398,9 @@ async function receberDoQr(numero, m) {
     text: texto,
     waId: m.waId,
     meta,
-    skipAutomation: semTexto,
+    timestamp: m.timestamp,
+    historico: Boolean(m.historico),
+    skipAutomation: semTexto || Boolean(m.historico),
     numeroId: numero.id,
     respostaAutomatica: Boolean(numero.resposta_automatica),
     send: async (text) => {
