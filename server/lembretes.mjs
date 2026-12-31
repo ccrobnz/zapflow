@@ -58,6 +58,36 @@ export function registerLembretesRoutes(app) {
     res.json(rows.map(publico));
   });
 
+  app.get('/api/lembretes', (req, res) => {
+    if (req.authType !== 'session' || !req.authUser) return res.status(403).json({ error: 'Só a equipe, logada, vê lembretes.' });
+    const rows = db.prepare(`
+      SELECT l.*, c.name cliente FROM lembretes l JOIN contacts c ON c.id = l.contact_id
+      WHERE l.status = 'aberto' AND (l.autor_id = ? OR l.autor_id IS NULL)
+      ORDER BY l.vence_em ASC LIMIT 200
+    `).all(req.authUser.id);
+    res.json(rows.map(publico));
+  });
+
+  app.patch('/api/lembretes/:id', (req, res) => {
+    if (req.authType !== 'session' || !req.authUser) return res.status(403).json({ error: 'Só a equipe, logada, mexe em lembrete.' });
+    const r = db.prepare("SELECT * FROM lembretes WHERE id = ? AND status = 'aberto'").get(req.params.id);
+    if (!r) return res.status(404).json({ error: 'Lembrete não encontrado.' });
+    const texto = String(req.body?.texto || '').trim();
+    const vence = new Date(req.body?.venceEm || '');
+    if (!texto) return res.status(400).json({ error: 'Escreva o lembrete.' });
+    if (Number.isNaN(vence.getTime())) return res.status(400).json({ error: 'Escolha data e hora válidas.' });
+    db.prepare('UPDATE lembretes SET texto = ?, vence_em = ?, updated_at = ? WHERE id = ?')
+      .run(texto.slice(0, 500), vence.toISOString(), agora(), r.id);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/lembretes/:id', (req, res) => {
+    if (req.authType !== 'session' || !req.authUser) return res.status(403).json({ error: 'Só a equipe, logada, mexe em lembrete.' });
+    const info = db.prepare("DELETE FROM lembretes WHERE id = ? AND status = 'aberto'").run(req.params.id);
+    if (!info.changes) return res.status(404).json({ error: 'Lembrete não encontrado.' });
+    res.json({ ok: true });
+  });
+
   app.post('/api/contacts/:id/lembretes', (req, res) => {
     if (req.authType !== 'session' || !req.authUser) return res.status(403).json({ error: 'Só a equipe, logada, cria lembrete.' });
     const contato = db.prepare('SELECT id FROM contacts WHERE id = ?').get(req.params.id);

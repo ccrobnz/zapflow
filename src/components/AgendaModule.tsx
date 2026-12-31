@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BuscaCliente } from './ui/BuscaCliente';
 import {
+  Bell,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -8,9 +9,11 @@ import {
   Clock,
   ExternalLink,
   History,
+  Pencil,
   Plus,
   RefreshCw,
   Settings,
+  Trash2,
   User,
   Users,
   Video,
@@ -19,6 +22,15 @@ import {
 } from 'lucide-react';
 import type { BootstrapData, MeetingItem } from '../types';
 import { emitZapFlowSync } from '../lib/liveSync';
+
+interface LembreteAgenda {
+  id: string;
+  contactId: string;
+  cliente: string;
+  texto: string;
+  venceEm: string;
+  status: string;
+}
 
 interface AvailabilitySlot {
   start: string;
@@ -56,6 +68,11 @@ export function AgendaModule({
   const [availability, setAvailability] = useState<AvailabilitySlot[]>([]);
   const [availLoading, setAvailLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [lembretesAbertos, setLembretesAbertos] = useState(false);
+  const [lembretes, setLembretes] = useState<LembreteAgenda[]>([]);
+  const [editandoLembrete, setEditandoLembrete] = useState<LembreteAgenda | null>(null);
+  const [lembreteTexto, setLembreteTexto] = useState('');
+  const [lembreteQuando, setLembreteQuando] = useState('');
 
   // Drawer de criar / editar reunião
   const [drawerMode, setDrawerMode] = useState<'none' | 'create' | 'detail'>('none');
@@ -104,6 +121,57 @@ export function AgendaModule({
   }, [drawerMode]);
 
   const gcal = data.googleCalendar;
+
+  const carregarLembretes = useCallback(async () => {
+    try {
+      const r = await fetch('/api/lembretes');
+      const out = await r.json().catch(() => []);
+      if (r.ok && Array.isArray(out)) setLembretes(out);
+    } catch {}
+  }, []);
+
+  useEffect(() => { void carregarLembretes(); }, [carregarLembretes]);
+
+  const gruposLembretes = useMemo(() => {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const amanha = new Date(hoje); amanha.setDate(amanha.getDate() + 1);
+    const depois = new Date(amanha); depois.setDate(depois.getDate() + 1);
+    return [
+      ['Hoje', lembretes.filter((l) => new Date(l.venceEm) < amanha)],
+      ['Amanhã', lembretes.filter((l) => { const d = new Date(l.venceEm); return d >= amanha && d < depois; })],
+      ['Próximos dias', lembretes.filter((l) => new Date(l.venceEm) >= depois)],
+    ] as const;
+  }, [lembretes]);
+
+  function abrirEdicaoLembrete(l: LembreteAgenda) {
+    const d = new Date(l.venceEm);
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    setEditandoLembrete(l);
+    setLembreteTexto(l.texto);
+    setLembreteQuando(local);
+  }
+
+  async function salvarLembrete() {
+    if (!editandoLembrete) return;
+    const r = await fetch(`/api/lembretes/${editandoLembrete.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texto: lembreteTexto, venceEm: new Date(lembreteQuando).toISOString() }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(out.error || 'Não foi possível salvar o lembrete.');
+    setEditandoLembrete(null);
+    await carregarLembretes();
+    toast('Lembrete atualizado.');
+  }
+
+  async function excluirLembrete(l: LembreteAgenda) {
+    if (!window.confirm(`Excluir o lembrete de ${l.cliente || 'cliente'}?`)) return;
+    const r = await fetch(`/api/lembretes/${l.id}`, { method: 'DELETE' });
+    if (!r.ok) return toast('Não foi possível excluir o lembrete.');
+    await carregarLembretes();
+    toast('Lembrete excluído.');
+  }
 
   const loadAvailability = useCallback(async (dayIso: string, dur = 30) => {
     setAvailLoading(true);
@@ -476,6 +544,43 @@ export function AgendaModule({
 
         {/* Direita: Mini-Calendário + Disponibilidade + Compromissos do Dia */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => { setLembretesAbertos((v) => !v); void carregarLembretes(); }}>
+            <Bell size={15} /> Lembretes {lembretes.length > 0 ? `(${lembretes.length})` : ''}
+          </button>
+
+          {lembretesAbertos && (
+            <section className="trk-panel">
+              <div className="trk-panel-head">
+                <div>
+                  <h3>Lembretes programados</h3>
+                  <p>Editar ou excluir sem abrir a conversa.</p>
+                </div>
+              </div>
+              {lembretes.length === 0 ? (
+                <div className="raia-vazia">Nenhum lembrete programado.</div>
+              ) : gruposLembretes.map(([titulo, itens]) => itens.length > 0 && (
+                <div key={titulo} style={{ marginTop: 12 }}>
+                  <strong style={{ fontSize: 12.5 }}>{titulo}</strong>
+                  <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                    {itens.map((l) => (
+                      <article key={l.id} style={{ border: '1px solid var(--linha)', borderRadius: 12, padding: 12, background: 'var(--superficie)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                          <strong style={{ fontSize: 13.5 }}>{l.cliente || 'Cliente'}</strong>
+                          <span style={{ display: 'flex', gap: 4 }}>
+                            <button type="button" className="btn btn-quieto" aria-label="Editar lembrete" title="Editar lembrete" onClick={() => abrirEdicaoLembrete(l)}><Pencil size={14} /></button>
+                            <button type="button" className="btn btn-quieto" aria-label="Excluir lembrete" title="Excluir lembrete" onClick={() => void excluirLembrete(l)}><Trash2 size={14} /></button>
+                          </span>
+                        </div>
+                        <p style={{ margin: '6px 0', fontSize: 13 }}>{l.texto}</p>
+                        <span style={{ fontSize: 12, color: 'var(--tinta-3)' }}>{new Date(l.venceEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+
           <section className="cal-active-card">
             <div className="cal-topo">
               <div className="cal-mes">{monthLabel}</div>
@@ -579,6 +684,25 @@ export function AgendaModule({
       </div>
 
       {/* DRAWER: CRIAR NOVA REUNIÃO */}
+      {editandoLembrete && (
+        <div role="dialog" aria-modal="true" aria-label="Editar lembrete" style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.35)', padding: 16 }} onClick={() => setEditandoLembrete(null)}>
+          <section style={{ width: 'min(440px, 100%)', borderRadius: 16, padding: 18, background: 'var(--superficie)', color: 'var(--tinta-1)' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Editar lembrete</h3>
+            <p style={{ color: 'var(--tinta-3)', fontSize: 13 }}>{editandoLembrete.cliente}</p>
+            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>Texto
+              <textarea value={lembreteTexto} onChange={(e) => setLembreteTexto(e.target.value)} rows={3} />
+            </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 13, marginTop: 12 }}>Data e hora
+              <input type="datetime-local" value={lembreteQuando} onChange={(e) => setLembreteQuando(e.target.value)} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button type="button" className="btn" onClick={() => setEditandoLembrete(null)}>Cancelar</button>
+              <button type="button" className="btn btn-acao" onClick={() => void salvarLembrete()}>Salvar</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {drawerMode === 'create' && (
         <aside className="proposal-drawer-backdrop" role="dialog" aria-modal="true" aria-label="Agendar reunião" onClick={() => setDrawerMode('none')}>
           <section className="proposal-drawer" onClick={(e) => e.stopPropagation()}>
