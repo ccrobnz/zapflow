@@ -10,7 +10,7 @@
 //   número → servidor: { tipo: 'status', ... } | { tipo: 'entrada', ... } | { tipo: 'minha', ... } | { tipo: 'resposta', id, ... }
 import fs from 'node:fs';
 import path from 'node:path';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, downloadMediaMessage } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { filaPorConversa } from './wa-fila.mjs';
@@ -85,9 +85,11 @@ async function conectar() {
   fs.mkdirSync(AUTH_DIR, { recursive: true });
   avisar({ tipo: 'status', status: 'connecting' });
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  // Usa a versão do WhatsApp Web que acompanha a biblioteca. Buscar uma versão mais nova
-  // que a biblioteca conhece pode conectar sem receber mensagens.
-  sock = makeWASocket({ auth: state, printQRInTerminal: false, logger: pino({ level: 'silent' }), browser: ['ZapFlow OS', 'Chrome', '1.0.0'], syncFullHistory: false });
+  let version;
+  try {
+    version = (await fetchLatestBaileysVersion()).version;
+  } catch {}
+  sock = makeWASocket({ version, auth: state, printQRInTerminal: false, logger: pino({ level: 'silent' }), browser: ['ZapFlow OS', 'Chrome', '1.0.0'], syncFullHistory: false });
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
@@ -109,7 +111,7 @@ async function conectar() {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (saindo) return;
       // Sessão encerrada no celular (ou número bloqueado): não adianta tentar de novo.
-      if (code === DisconnectReason.loggedOut || code === 403) {
+      if (code === DisconnectReason.loggedOut || code === 403 || code === 405) {
         avisar({ tipo: 'status', status: 'disconnected', saiu: true, codigo: code, erro: code === 403 ? 'O WhatsApp recusou este número (código 403).' : 'A sessão foi encerrada no celular. Conecte de novo para gerar outro QR.' });
         setTimeout(() => process.exit(0), 50);
         return;
