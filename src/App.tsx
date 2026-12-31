@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Bell,
   Copy,
   CreditCard,
   Dumbbell,
@@ -386,6 +387,11 @@ export default function App() {
   const [contactSearch, setContactSearch] = useState('');
   const [sendingAudio, setSendingAudio] = useState(false);
   const [showPixBar, setShowPixBar] = useState(false);
+  const [showLembreteBar, setShowLembreteBar] = useState(false);
+  const [lembreteTexto, setLembreteTexto] = useState('');
+  const [lembreteQuando, setLembreteQuando] = useState('');
+  const [lembretesVencidos, setLembretesVencidos] = useState<any[]>([]);
+  const [lembretesOcultos, setLembretesOcultos] = useState<Set<string>>(new Set());
   const [pixAmount, setPixAmount] = useState('');
   const [pixDesc, setPixDesc] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
@@ -1228,6 +1234,22 @@ export default function App() {
   }, [tab, authUser]);
 
   useEffect(() => {
+    if (!authUser) return;
+    let vivo = true;
+    const ler = async () => {
+      try {
+        const r = await fetch('/api/lembretes/vencidos');
+        if (!r.ok || !vivo) return;
+        const lista = await r.json();
+        if (Array.isArray(lista)) setLembretesVencidos(lista);
+      } catch {}
+    };
+    void ler();
+    const iv = setInterval(ler, 30000);
+    return () => { vivo = false; clearInterval(iv); };
+  }, [authUser]);
+
+  useEffect(() => {
     if (tab !== 'connections') return;
     const iv = setInterval(async () => {
       try {
@@ -1354,7 +1376,10 @@ export default function App() {
     });
   }, [data, atendimento, numeroFiltro, setorFiltro]);
   const conversaEncerrada = (c: Contact) =>
-    Boolean(c.finalizada_em && Date.parse(c.finalizada_em) >= Date.parse(c.last_message_at || ''));
+    Boolean(c.finalizada_em && Date.parse(c.finalizada_em) >= Date.parse(c.last_message_at || '') && !Number(c.lembretes_vencidos || 0));
+  const temNovaMensagem = (c: Contact) =>
+    Boolean(c.ultima_cliente_em && (!c.lida_em || Date.parse(c.ultima_cliente_em) > Date.parse(c.lida_em)) && !conversaEncerrada(c));
+  const temLembreteVencido = (c: Contact) => Number(c.lembretes_vencidos || 0) > 0;
   const contagemFila = useMemo(
     () => ({
       minhas: contatosDaCaixa.filter((c) => !conversaEncerrada(c) && c.atendente_id && c.atendente_id === atendimento.eu).length,
@@ -1377,9 +1402,10 @@ export default function App() {
               ? !c.atendente_id
               : true
     );
+    const ordenada = [...list].sort((a, b) => Number(temLembreteVencido(b)) - Number(temLembreteVencido(a)) || Number(temNovaMensagem(b)) - Number(temNovaMensagem(a)));
     const q = contactSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
+    if (!q) return ordenada;
+    return ordenada.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
@@ -2621,8 +2647,8 @@ export default function App() {
                       <div className="fio-body">
                         <div className="fio-top">
                           <strong style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</strong>
-                          <span className="selo" style={{ fontSize: 10.5, padding: '2px 7px', flexShrink: 0 }}>
-                            {todasEtapasComerciais.find((s) => s.id === c.stage)?.label || c.stage}
+                          <span className={`selo ${temLembreteVencido(c) ? 'selo-lembrete' : temNovaMensagem(c) ? 'selo-nova-mensagem' : ''}`} style={{ fontSize: 10.5, padding: '2px 7px', flexShrink: 0 }}>
+                            {temLembreteVencido(c) ? 'Lembrete' : temNovaMensagem(c) ? 'Nova mensagem' : todasEtapasComerciais.find((s) => s.id === c.stage)?.label || c.stage}
                           </span>
                         </div>
                         <span className="fio-preview">
@@ -2784,6 +2810,9 @@ export default function App() {
                         <button className="btn" type="button" style={{ minHeight: 34, padding: '4px 11px', fontSize: 12.5 }} onClick={() => handleFollowup(selectedContact.id)} disabled={draftingFollowup} title="Monta uma mensagem de follow-up no campo abaixo para você revisar antes de enviar">
                           <Sparkles size={14} /> {draftingFollowup ? 'Escrevendo…' : 'Follow-up'}
                         </button>
+                        <button className="btn" type="button" style={{ minHeight: 34, padding: '4px 11px', fontSize: 12.5 }} onClick={() => { setShowLembreteBar((v) => !v); if (!lembreteQuando) { const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); setLembreteQuando(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)); } }}>
+                          <Bell size={14} /> Lembrete
+                        </button>
                         <button className="btn btn-acao" type="button" style={{ minHeight: 34, padding: '4px 13px', fontSize: 12.5 }} onClick={() => handleGenerateProposal(selectedContact.id, selectedContact.recommended_product_id)}>
                           <FileText size={14} /> Proposta
                         </button>
@@ -2838,6 +2867,22 @@ export default function App() {
                       </div>
                     )}
 
+                    {showLembreteBar && (
+                      <div className="lembrete-drawer">
+                        <input className="input" placeholder="Ex.: mandar orçamento" value={lembreteTexto} onChange={(e) => setLembreteTexto(e.target.value)} style={{ flex: '2 1 220px' }} />
+                        <input className="input" type="datetime-local" value={lembreteQuando} onChange={(e) => setLembreteQuando(e.target.value)} style={{ flex: '1 1 190px' }} />
+                        {[['+1h', 3600000], ['Amanhã 9h', -1], ['+2 dias', 172800000]].map(([rotulo, ms]: any) => (
+                          <button key={rotulo} className="btn" type="button" onClick={() => { const d = ms < 0 ? (() => { const x = new Date(); x.setDate(x.getDate() + 1); x.setHours(9, 0, 0, 0); return x; })() : new Date(Date.now() + ms); setLembreteQuando(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)); }}>{rotulo}</button>
+                        ))}
+                        <button className="btn btn-acao" type="button" onClick={async () => {
+                          const r = await fetch(`/api/contacts/${selectedContact.id}/lembretes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto: lembreteTexto, venceEm: new Date(lembreteQuando).toISOString() }) });
+                          const out = await r.json().catch(() => ({}));
+                          if (!r.ok) return showToast(out.error || 'Não foi possível criar o lembrete.');
+                          setLembreteTexto(''); setShowLembreteBar(false); await Promise.all([loadBootstrap(), loadMessages(selectedContact.id)]); showToast('Lembrete criado.');
+                        }}>Salvar lembrete</button>
+                      </div>
+                    )}
+
                     <div
                       className="conversa-mensagens wa-chat"
                       ref={conversaMensagensRef}
@@ -2854,6 +2899,25 @@ export default function App() {
                         const novoDia = !ant || !mesmoDia(new Date(ant.created_at), quando);
                         const primeira = novoDia || !ant || ant.sender === 'note' || (ant.sender === 'client') !== isClient;
                         const auto = Boolean((m.meta as any)?.automatica);
+                        if (m.sender === 'reminder') {
+                          const lem = (m.meta as any)?.lembrete || {};
+                          const vencido = lem.status === 'aberto' && Date.parse(lem.venceEm || '') <= Date.now();
+                          const agir = async (acao: string) => {
+                            await fetch(`/api/lembretes/${lem.id}/acao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao }) });
+                            await Promise.all([loadBootstrap(), loadMessages(selectedContact.id)]);
+                          };
+                          return (
+                            <React.Fragment key={m.id}>
+                              {novoDia && !Number.isNaN(quando.getTime()) && <Selo forte>{rotuloDia(quando)}</Selo>}
+                              <div className={`lembrete-box ${vencido ? 'vencido' : ''} ${lem.status === 'concluido' ? 'concluido' : ''}`} role="note">
+                                <div className="lembrete-head"><Bell size={14} /><strong>{lem.status === 'concluido' ? 'Lembrete concluído' : vencido ? 'Lembrete vencido' : 'Lembrete'}</strong><span>{new Date(lem.venceEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></div>
+                                <div>{m.body}</div>
+                                <small>Interno, não foi enviado para a cliente.</small>
+                                {lem.status === 'aberto' && <div className="lembrete-acoes"><button type="button" onClick={() => agir('concluir')}>Concluir</button><button type="button" onClick={() => agir('adiar1h')}>Adiar 1 hora</button><button type="button" onClick={() => agir('adiarAmanha')}>Adiar para amanhã</button></div>}
+                              </div>
+                            </React.Fragment>
+                          );
+                        }
                         if (m.sender === 'note') {
                           const minha = (m.meta as any)?.autorId === authUser?.id;
                           return (
@@ -4459,6 +4523,20 @@ export default function App() {
         sair={handleLogout}
         onToast={showToast}
       />
+      <div className="lembrete-popups" aria-live="polite">
+        {lembretesVencidos.filter((l) => !lembretesOcultos.has(l.id)).slice(0, 3).map((l) => (
+          <div key={l.id} className="lembrete-popup">
+            <button type="button" className="lembrete-popup-fechar" aria-label="Fechar lembrete" onClick={() => setLembretesOcultos((prev) => new Set(prev).add(l.id))}><X size={14} /></button>
+            <strong><Bell size={15} /> Lembrete: {l.cliente}</strong>
+            <span>{l.texto}</span>
+            <div className="lembrete-acoes">
+              <button type="button" onClick={() => { setTab('inbox'); setSelectedContactId(l.contactId); setCentralAberta(false); setMobileConversationOpen(true); setLembretesOcultos((prev) => new Set(prev).add(l.id)); }}>Abrir conversa</button>
+              <button type="button" onClick={async () => { await fetch(`/api/lembretes/${l.id}/acao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'concluir' }) }); setLembretesVencidos((prev) => prev.filter((x) => x.id !== l.id)); await loadBootstrap(); }}>Concluir</button>
+              <button type="button" onClick={async () => { await fetch(`/api/lembretes/${l.id}/acao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'adiar1h' }) }); setLembretesVencidos((prev) => prev.filter((x) => x.id !== l.id)); await loadBootstrap(); }}>Adiar 1h</button>
+            </div>
+          </div>
+        ))}
+      </div>
       {toast && <div className="aviso-flutuante">{toast}</div>}
     </div>
   );
