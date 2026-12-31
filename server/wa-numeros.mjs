@@ -362,10 +362,11 @@ async function tratarMensagemDoProcesso(est, m) {
     return;
   }
   const numero = lerNumero(est.numeroId);
+  console.log('[whatsapp] processo', m?.tipo, 'numero ativo', Boolean(numero?.ativo));
   if (!numero?.ativo) return;
   if (m?.tipo === 'minha') {
     const phone = m.remoteJid.endsWith('@lid') ? db.prepare('SELECT phone FROM wa_jids WHERE jid = ?').get(m.remoteJid)?.phone : m.remoteJid.replace(/[:@].+$/, '');
-    if (phone) recordOutgoingFromPhone({ phone, text: m.texto, waId: m.waId, numeroId: numero.id, timestamp: m.timestamp });
+    if (phone) recordOutgoingFromPhone({ phone, text: m.texto, waId: m.waId, numeroId: numero.id });
     return;
   }
   if (m?.tipo === 'entrada') await receberDoQr(numero, m);
@@ -397,9 +398,7 @@ async function receberDoQr(numero, m) {
     text: texto,
     waId: m.waId,
     meta,
-    timestamp: m.timestamp,
-    historico: Boolean(m.historico),
-    skipAutomation: semTexto || Boolean(m.historico),
+    skipAutomation: semTexto,
     numeroId: numero.id,
     respostaAutomatica: Boolean(numero.resposta_automatica),
     send: async (text) => {
