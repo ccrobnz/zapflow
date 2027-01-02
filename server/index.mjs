@@ -1361,7 +1361,7 @@ app.post('/api/contacts/:id/audio-upload', async (req, res) => {
   if (!m) return res.status(400).json({ error: 'Formato base64 inválido.' });
   const mime = m[1];
   const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
-  const buf = Buffer.from(m[2], 'base64');
+  const buf = bruto ? req.body : Buffer.from(m[2], 'base64');
   // Áudio de verdade: OggS, WebM/Matroska (1A 45 DF A3) ou MP4 (ftyp no byte 4).
   const ehAudio = buf.length > 12 && (buf.toString('ascii', 0, 4) === 'OggS' || (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) || buf.toString('ascii', 4, 8) === 'ftyp');
   if (!ehAudio) return res.status(400).json({ error: 'O arquivo não é um áudio gravado de verdade.' });
@@ -1455,7 +1455,7 @@ app.post('/api/contacts/:id/image-upload', async (req, res) => {
   if (!dataUrl || typeof dataUrl !== 'string') return res.status(400).json({ error: 'Imagem inválida.' });
   const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
   if (!m) return res.status(400).json({ error: 'Envie PNG, JPG ou WEBP.' });
-  const buf = Buffer.from(m[2], 'base64');
+  const buf = bruto ? req.body : Buffer.from(m[2], 'base64');
   // Confere pelo conteúdo (não pelo nome): SVG, HTML ou outra coisa com cara de imagem não entra.
   const tipo = detectImageTypeFromMagic(buf);
   if (!tipo) return res.status(400).json({ error: 'O arquivo não é uma imagem PNG, JPEG ou WebP de verdade.' });
@@ -1488,13 +1488,17 @@ app.post('/api/contacts/:id/image-upload', async (req, res) => {
   res.json({ ok: true, messageId: mid, imageUrl, vision });
 });
 
-app.post('/api/contacts/:id/file-upload', async (req, res) => {
+app.post('/api/contacts/:id/file-upload', express.raw({ type: () => true, limit: '100mb' }), async (req, res) => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
   if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
-  const { dataUrl, fileName = 'arquivo', caption = '', mode = 'whatsapp' } = req.body || {};
-  const m = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!m) return res.status(400).json({ error: 'Arquivo inválido.' });
-  const mimetype = m[1].toLowerCase();
+  const bruto = Buffer.isBuffer(req.body) && req.body.length && !String(req.headers['content-type'] || '').includes('application/json');
+  const dados = bruto ? {} : (req.body || {});
+  const fileName = bruto ? decodeURIComponent(String(req.headers['x-file-name'] || 'arquivo')) : (dados.fileName || 'arquivo');
+  const caption = bruto ? decodeURIComponent(String(req.headers['x-caption'] || '')) : (dados.caption || '');
+  const mode = bruto ? String(req.headers['x-mode'] || 'whatsapp') : (dados.mode || 'whatsapp');
+  const m = !bruto && typeof dados.dataUrl === 'string' && dados.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!bruto && !m) return res.status(400).json({ error: 'Arquivo inválido.' });
+  const mimetype = (bruto ? String(req.headers['content-type'] || '') : m[1]).split(';')[0].trim().toLowerCase();
   const permitidos = {
     'application/pdf': 'pdf',
     'application/msword': 'doc',
@@ -1512,8 +1516,8 @@ app.post('/api/contacts/:id/file-upload', async (req, res) => {
   };
   const ext = permitidos[mimetype];
   if (!ext) return res.status(400).json({ error: 'Tipo de arquivo não permitido.' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou maior que 20 MB.' });
+  const buf = bruto ? req.body : Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 100 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou maior que 100 MB.' });
   if (mimetype === 'application/pdf' && buf.subarray(0, 4).toString() !== '%PDF') return res.status(400).json({ error: 'O arquivo não é um PDF de verdade.' });
   const kind = mimetype.startsWith('image/') ? 'image' : mimetype.startsWith('video/') ? 'video' : mimetype.startsWith('audio/') ? 'audio' : 'document';
   const nomeSeguro = String(fileName).replace(/[\/:*?"<>|]/g, '-').slice(0, 160) || `arquivo.${ext}`;
