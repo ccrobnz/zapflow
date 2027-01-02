@@ -644,18 +644,18 @@ export default function App() {
 
   const handleUploadImageFile = async (file: File) => {
     if (!selectedContactId) return;
-    if (file.size > 20 * 1024 * 1024) return showToast('Arquivo maior que 20 MB.');
+    if (file.size > 100 * 1024 * 1024) return showToast('Arquivo maior que 100 MB.');
     setUploadingMedia(true);
     try {
-      const dataUrl: string = await new Promise((resolve) => {
-        const fr = new FileReader();
-        fr.onloadend = () => resolve(String(fr.result || ''));
-        fr.readAsDataURL(file);
-      });
       const r = await fetch(`/api/contacts/${selectedContactId}/file-upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dataUrl, fileName: file.name, caption: composerText.trim(), mode: sendMode }),
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name),
+          'X-Caption': encodeURIComponent(composerText.trim()),
+          'X-Mode': sendMode,
+        },
+        body: file,
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok || !out.ok) return showToast(out.error || 'Não foi possível enviar o arquivo.');
