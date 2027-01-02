@@ -32,7 +32,7 @@ import {
   generateProposalForContact,
 } from './ai.mjs';
 import { NICHE_PACKS, queryDataJudProcess, auditLeadWebsite, runNutriAssessment } from './packs.mjs';
-import { connectWhatsApp, disconnectWhatsApp, sendWhatsAppAudio } from './baileys.mjs';
+import { connectWhatsApp, disconnectWhatsApp, sendWhatsAppAudio, sendWhatsAppFile } from './baileys.mjs';
 import { numeroDoTelefone, pastaDeMidia, retomarNumerosDaUnidade } from './wa-numeros.mjs';
 import { registerNumerosRoutes } from './wa-numeros-routes.mjs';
 import { registerMapaRoutes } from './mapa.mjs';
@@ -139,7 +139,7 @@ const captureTrackingBody = (req, _res, buffer) => {
   if (req.path === '/t/collect') req.trackingRawBody = buffer;
   if (req.path === '/api/whatsapp/webhook') req.rawBody = buffer; // assinatura da Meta é sobre os bytes crus
 };
-app.use(manterUnidade(express.json({ limit: '10mb', verify: captureTrackingBody })));
+app.use(manterUnidade(express.json({ limit: '30mb', verify: captureTrackingBody })));
 registerAuthRoutes(app);
 app.use(requireAuthMiddleware);
 // "Ver como": a requisição passa a ser da pessoa vista (só leitura). Antes da escolha da unidade.
@@ -1486,6 +1486,59 @@ app.post('/api/contacts/:id/image-upload', async (req, res) => {
   }
   db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
   res.json({ ok: true, messageId: mid, imageUrl, vision });
+});
+
+app.post('/api/contacts/:id/file-upload', async (req, res) => {
+  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
+  if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
+  const { dataUrl, fileName = 'arquivo', caption = '', mode = 'whatsapp' } = req.body || {};
+  const m = typeof dataUrl === 'string' && dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return res.status(400).json({ error: 'Arquivo inválido.' });
+  const mimetype = m[1].toLowerCase();
+  const permitidos = {
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+    'text/plain': 'txt',
+    'text/csv': 'csv',
+    'application/zip': 'zip',
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+    'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+  };
+  const ext = permitidos[mimetype];
+  if (!ext) return res.status(400).json({ error: 'Tipo de arquivo não permitido.' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: 'Arquivo vazio ou maior que 20 MB.' });
+  if (mimetype === 'application/pdf' && buf.subarray(0, 4).toString() !== '%PDF') return res.status(400).json({ error: 'O arquivo não é um PDF de verdade.' });
+  const kind = mimetype.startsWith('image/') ? 'image' : mimetype.startsWith('video/') ? 'video' : mimetype.startsWith('audio/') ? 'audio' : 'document';
+  const nomeSeguro = String(fileName).replace(/[\/:*?"<>|]/g, '-').slice(0, 160) || `arquivo.${ext}`;
+  const file = `${uid('arq')}.${ext}`;
+  const pastaMidia = pastaDeMidia(unidadeAtualId());
+  fs.mkdirSync(pastaMidia, { recursive: true });
+  const full = path.join(pastaMidia, file);
+  fs.writeFileSync(full, buf);
+  const fileUrl = `/api/media/${file}`;
+  const sender = mode === 'simulate_client' ? 'client' : 'human';
+  const wa = sender === 'human' && mode !== 'nota'
+    ? await sendWhatsAppFile(contact.phone, full, { kind, mimetype, fileName: nomeSeguro, caption: String(caption || '').trim() })
+    : { sentViaWhatsApp: false };
+  const now = new Date().toISOString();
+  const meta = { fileUrl, fileName: nomeSeguro, mimetype, kind, caption: String(caption || '').trim(), ...wa };
+  if (kind === 'image') meta.imageUrl = fileUrl;
+  if (kind === 'video') meta.videoUrl = fileUrl;
+  if (kind === 'audio') meta.audioUrl = fileUrl;
+  const body = String(caption || '').trim() || nomeSeguro;
+  const mid = uid('msg');
+  db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    mid, contact.id, sender, sender === 'human' ? 'Você' : contact.name, body, JSON.stringify(meta), now
+  );
+  db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
+  res.json({ ok: true, messageId: mid, fileUrl, sent: Boolean(wa.sentViaWhatsApp), reason: wa.reason || null });
 });
 
 // Texto do follow-up: com chave de IA, a IA escreve usando o modelo do painel como base;

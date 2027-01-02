@@ -23,7 +23,9 @@ import {
   GitBranch,
   Globe,
   GripVertical,
+  Headphones,
   ImagePlus,
+  Paperclip,
   Inbox,
   KeyRound,
   Layers,
@@ -494,6 +496,9 @@ export default function App() {
   const recChunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const documentoInputRef = useRef<HTMLInputElement | null>(null);
+  const audioArquivoInputRef = useRef<HTMLInputElement | null>(null);
+  const [menuAnexosAberto, setMenuAnexosAberto] = useState(false);
   const [openPanels, setOpenPanels] = useState<Record<string, boolean>>({});
   const [dragContactId, setDragContactId] = useState<string | null>(null);
   const [dragOrderId, setDragOrderId] = useState<string | null>(null);
@@ -638,7 +643,8 @@ export default function App() {
   };
 
   const handleUploadImageFile = async (file: File) => {
-    if (!selectedContactId || !file.type.startsWith('image/')) return;
+    if (!selectedContactId) return;
+    if (file.size > 20 * 1024 * 1024) return showToast('Arquivo maior que 20 MB.');
     setUploadingMedia(true);
     try {
       const dataUrl: string = await new Promise((resolve) => {
@@ -646,17 +652,16 @@ export default function App() {
         fr.onloadend = () => resolve(String(fr.result || ''));
         fr.readAsDataURL(file);
       });
-      const r = await fetch(`/api/contacts/${selectedContactId}/image-upload`, {
+      const r = await fetch(`/api/contacts/${selectedContactId}/file-upload`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dataUrl, caption: composerText.trim(), mode: sendMode }),
+        body: JSON.stringify({ dataUrl, fileName: file.name, caption: composerText.trim(), mode: sendMode }),
       });
-      const out = await r.json();
-      if (out.ok) {
-        setComposerText('');
-        await loadMessages(selectedContactId);
-        showToast(out.vision?.ok ? 'Foto analisada pela Visão IA!' : 'Foto enviada na conversa');
-      }
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok || !out.ok) return showToast(out.error || 'Não foi possível enviar o arquivo.');
+      setComposerText('');
+      await loadMessages(selectedContactId);
+      showToast(out.sent ? 'Arquivo enviado na conversa' : 'Arquivo salvo na conversa, mas não saiu pelo WhatsApp.');
     } finally {
       setUploadingMedia(false);
     }
@@ -2977,6 +2982,11 @@ export default function App() {
                                     {m.meta.caption && <div style={{ marginBottom: 4 }}>{m.meta.caption}</div>}
                                     <ImagemRecebida src={m.meta.imageUrl} alt={m.meta.caption || 'Foto enviada'} borrada={isClient} />
                                   </div>
+                                ) : (m.meta as any)?.videoUrl ? (
+                                  <div>
+                                    {(m.meta as any).caption && <div style={{ marginBottom: 4 }}>{(m.meta as any).caption}</div>}
+                                    <video src={(m.meta as any).videoUrl} controls style={{ maxWidth: 320, width: '100%', borderRadius: 10 }} />
+                                  </div>
                                 ) : (m.meta as any)?.fileUrl ? (
                                   <div>
                                     <a href={(m.meta as any).fileUrl} download rel="noreferrer">
@@ -3035,7 +3045,7 @@ export default function App() {
                       <input
                         ref={imageInputRef}
                         type="file"
-                        accept="image/*"
+                        accept="image/*,video/*"
                         style={{ display: 'none' }}
                         onChange={(e) => {
                           const f = e.target.files?.[0];
@@ -3043,6 +3053,9 @@ export default function App() {
                           e.target.value = '';
                         }}
                       />
+
+                      <input ref={documentoInputRef} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUploadImageFile(f); e.target.value = ''; }} />
+                      <input ref={audioArquivoInputRef} type="file" accept="audio/*" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUploadImageFile(f); e.target.value = ''; }} />
 
                       {recordingMic ? (
                         <div className="rec-bar">
@@ -3065,17 +3078,25 @@ export default function App() {
                       ) : (
                         <div className={`composer-bar ${sendMode === 'nota' ? 'modo-nota' : ''}`}>
                           {sendMode === 'nota' && <StickyNote size={17} className="composer-nota-ico" aria-hidden />}
-                          <button
-                            hidden={sendMode === 'nota'}
-                            className="composer-ico-btn"
-                            type="button"
-                            disabled={uploadingMedia}
-                            onClick={() => imageInputRef.current?.click()}
-                            title="Enviar foto (ou cole print com Ctrl+V) para a IA reconhecer"
-                            aria-label="Enviar foto"
-                          >
-                            <ImagePlus size={18} />
-                          </button>
+                          <span hidden={sendMode === 'nota'} style={{ position: 'relative', display: 'inline-flex' }}>
+                            <button
+                              className="composer-ico-btn"
+                              type="button"
+                              disabled={uploadingMedia}
+                              onClick={() => setMenuAnexosAberto((v) => !v)}
+                              title="Anexar documento, foto, vídeo ou áudio"
+                              aria-label="Anexar arquivo"
+                            >
+                              <Paperclip size={18} />
+                            </button>
+                            {menuAnexosAberto && (
+                              <span style={{ position: 'absolute', left: 0, bottom: 46, zIndex: 30, display: 'grid', minWidth: 210, padding: 6, borderRadius: 14, border: '1px solid var(--linha)', background: 'var(--superficie)', boxShadow: '0 14px 36px rgba(0,0,0,.18)' }}>
+                                <button type="button" className="btn btn-quieto" style={{ justifyContent: 'flex-start' }} onClick={() => { setMenuAnexosAberto(false); documentoInputRef.current?.click(); }}><FileText size={16} /> Documento</button>
+                                <button type="button" className="btn btn-quieto" style={{ justifyContent: 'flex-start' }} onClick={() => { setMenuAnexosAberto(false); imageInputRef.current?.click(); }}><ImagePlus size={16} /> Fotos e vídeos</button>
+                                <button type="button" className="btn btn-quieto" style={{ justifyContent: 'flex-start' }} onClick={() => { setMenuAnexosAberto(false); audioArquivoInputRef.current?.click(); }}><Headphones size={16} /> Áudio</button>
+                              </span>
+                            )}
+                          </span>
                           <textarea
                             ref={composerRef}
                             rows={Math.min(6, Math.max(1, composerText.split('\n').length))}
