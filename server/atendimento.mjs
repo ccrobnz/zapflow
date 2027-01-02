@@ -15,7 +15,7 @@ import { atendentesDaUnidade, lerEncerramento, listarSetores, setorLiberaPara, t
 
 const agora = () => new Date().toISOString();
 const ROTA_DE_CONVERSA = [
-  /^\/api\/contacts\/([^/]+)\/(messages|send|send-audio|audio-upload|image-upload|pix|followup|automation|notas)(\/|$)/i,
+  /^\/api\/contacts\/([^/]+)\/(messages|send|send-audio|audio-upload|image-upload|file-upload|pix|followup|automation|notas)(\/|$)/i,
   /^\/api\/conversas\/([^/]+)\/atendimento$/i,
 ];
 

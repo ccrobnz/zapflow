@@ -6,6 +6,7 @@ import { unidadeAtualId } from './db.mjs';
 import { baixarMidiaRecebida, mensagemDaMidia } from './midia-recebida.mjs';
 import {
   criarNumero,
+  enviarArquivo,
   enviarAudio,
   enviarTexto,
   formatarNumero,
@@ -74,5 +75,10 @@ export async function sendWhatsAppText(phone, text, { typing = true, numeroId = 
 
 export async function sendWhatsAppAudio(phone, filePath, { numeroId = null } = {}) {
   const r = await enviarAudio(numeroDoTelefone(phone, numeroId), phone, filePath);
+  return { sentViaWhatsApp: Boolean(r.sent), waId: r.waId || null, reason: r.reason, numeroId: r.numeroId || null };
+}
+
+export async function sendWhatsAppFile(phone, filePath, opts = {}) {
+  const r = await enviarArquivo(numeroDoTelefone(phone, opts.numeroId || null), phone, filePath, opts);
   return { sentViaWhatsApp: Boolean(r.sent), waId: r.waId || null, reason: r.reason, numeroId: r.numeroId || null };
 }

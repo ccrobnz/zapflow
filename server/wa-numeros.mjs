@@ -542,6 +542,24 @@ export async function enviarAudio(numero, phone, filePath) {
   return r.ok ? { sent: true, numeroId: numero.id, waId: r.waId || null } : { sent: false, numeroId: numero.id, reason: r.erro };
 }
 
+/** Arquivo (documento, foto, vídeo ou áudio) por número QR. */
+export async function enviarArquivo(numero, phone, filePath, { kind = 'document', mimetype = 'application/octet-stream', fileName = 'arquivo', caption = '' } = {}) {
+  if (!numero) return { sent: false, reason: 'Nenhum número de WhatsApp cadastrado nesta unidade.' };
+  if (numero.provedor !== 'baileys') return { sent: false, numeroId: numero.id, reason: `Arquivo ainda não sai por ${provedor(numero.provedor)?.nome || numero.provedor} (salvo na conversa).` };
+  const est = processos.get(chave(unidadeAtualId(), numero.id));
+  if (!est?.proc || est.status !== 'connected') return { sent: false, numeroId: numero.id, reason: `O número "${numero.nome}" não está conectado (arquivo salvo na conversa).` };
+  const buffer = fs.readFileSync(filePath);
+  const conteudo = kind === 'image'
+    ? { image: buffer, caption: caption || undefined }
+    : kind === 'video'
+      ? { video: buffer, caption: caption || undefined, mimetype }
+      : kind === 'audio'
+        ? { audio: buffer, mimetype, ptt: false }
+        : { document: buffer, mimetype, fileName, caption: caption || undefined };
+  const r = await pedirAoProcesso(est, { tipo: 'enviar', jid: jidForPhone(phone), conteudo, digitacao: -1 });
+  return r.ok ? { sent: true, numeroId: numero.id, waId: r.waId || null } : { sent: false, numeroId: numero.id, reason: r.erro };
+}
+
 // ─── Webhook ────────────────────────────────────────────────────────────────
 function tokenIgual(a, b) {
   const x = Buffer.from(String(a || ''));
