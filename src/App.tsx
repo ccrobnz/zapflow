@@ -2989,9 +2989,14 @@ export default function App() {
                                   </div>
                                 ) : (m.meta as any)?.fileUrl ? (
                                   <div>
-                                    <a href={(m.meta as any).fileUrl} download rel="noreferrer">
-                                      {m.body}
+                                    <a href={(m.meta as any).fileUrl} download rel="noreferrer" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 10, background: 'rgba(0,0,0,.06)', color: 'inherit', textDecoration: 'none', minWidth: 240 }}>
+                                      <span style={{ display: 'grid', placeItems: 'center', width: 38, height: 38, borderRadius: 8, background: '#dc2626', color: '#fff', flex: '0 0 auto' }}><FileText size={20} /></span>
+                                      <span style={{ minWidth: 0 }}>
+                                        <strong style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere' }}>{(m.meta as any).fileName || m.body}</strong>
+                                        <span style={{ fontSize: 11.5, opacity: .75 }}>Documento · toque para baixar</span>
+                                      </span>
                                     </a>
+                                    {(m.meta as any).caption && <div style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{(m.meta as any).caption}</div>}
                                     {(m.meta as any).unverified && (
                                       <div className="arquivo-aviso">⚠️ Formato não confirmado. Só abra se conhecer quem mandou.</div>
                                     )}
