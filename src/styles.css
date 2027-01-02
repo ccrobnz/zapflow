@@ -19112,19 +19112,19 @@ html[data-theme='dark'] .auth-error {
 }
 .fila-abas::-webkit-scrollbar { display: none; }
 .fila-aba {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   min-height: 36px;
-  padding: 0 11px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--raio-pilula);
   background: transparent;
   color: var(--tinta-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
